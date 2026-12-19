@@ -4,260 +4,663 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0e1013">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>VanMon</title>
+<!--
+  VanMon のウェブアプリ（iPhone の Bluefy などの Web Bluetooth で本体とつなぐ）。0.6.0 から本体と同じ画面にした。
+  本体のファーム：main/ble_app.c（GATT）、main/phone_json.c（ページの JSON の並び）。
+  ページの読み方：命令の口に {"c":"pg","a":k} を書いてから状態の口を読む（k = 1 ホーム、2 電池、3 充電器、4 車内と機器）。
+  0.6.0 より前のファームはページを知らないので、前からの状態の JSON（k = 0）だけで出せる所を出す。
+  色は本体の vm_ui_priv.h の C_* と同じ。URL の後ろに ?demo を付けると、本体のデモの値で画面だけ見られる。
+-->
 <style>
-  :root { --bg:#0e1013; --card:#181b20; --line:#2a2f37; --fg:#e8eaed; --dim:#8a919c;
-          --green:#4ade80; --yellow:#facc15; --red:#f87171; --blue:#60a5fa; }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg);
-         font:15px/1.4 -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
-         padding:max(12px, env(safe-area-inset-top)) 12px 40px; }
-  h1 { font-size:18px; margin:4px 0 10px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
-  h1 small { color:var(--dim); font-weight:normal; font-size:12px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; margin-bottom:12px; }
-  .head { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px; }
-  .title { font-weight:600; }
-  .badge { font-size:12px; padding:2px 8px; border-radius:999px; background:#2a2f37; color:var(--dim); white-space:nowrap; }
-  .badge.ok { background:#14532d; color:var(--green); }
-  .badge.warn { background:#422006; color:var(--yellow); }
-  .badge.err { background:#450a0a; color:var(--red); }
-  button { background:var(--blue); color:#0b1220; border:0; border-radius:10px; padding:10px 16px;
-           font-size:15px; font-weight:600; font-family:inherit; }
-  button.sub { background:#2a2f37; color:var(--fg); font-weight:normal; }
-  button.danger { background:var(--red); }
-  button:disabled { opacity:.4; }
-  .big { display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; margin:4px 0 8px; }
-  .big .v { font-size:32px; font-weight:700; font-variant-numeric:tabular-nums; }
-  .big .u { font-size:14px; color:var(--dim); margin-left:2px; }
-  .bar { height:8px; background:#2a2f37; border-radius:4px; overflow:hidden; margin-bottom:10px; }
-  .bar > div { height:100%; background:var(--green); width:0; transition:width .4s; }
-  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px 10px; }
-  .kv .k { color:var(--dim); font-size:12px; }
-  .kv .v { font-size:17px; font-weight:600; font-variant-numeric:tabular-nums; }
-  .kv .v small { font-size:12px; color:var(--dim); font-weight:normal; margin-left:2px; }
-  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:14px; }
-  td, th { padding:4px 2px; text-align:right; }
-  th { color:var(--dim); font-weight:normal; font-size:12px; }
-  td:first-child, th:first-child { text-align:left; }
-  .row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-  .step { display:flex; align-items:center; gap:10px; }
-  .step .val { font-size:24px; font-weight:700; min-width:72px; text-align:center; font-variant-numeric:tabular-nums; }
-  .note { color:var(--dim); font-size:12px; margin-top:8px; }
-  .err { color:var(--red); }
-  .warn { color:var(--yellow); }
-  .ok { color:var(--green); }
-  #connect-card p { margin:6px 0; }
-  dialog { background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:16px; padding:18px; width:min(92vw, 380px); }
-  dialog::backdrop { background:rgba(0,0,0,.6); }
-  dialog h2 { font-size:17px; margin:0 0 8px; }
-  dialog .btns { display:flex; gap:10px; justify-content:flex-end; margin-top:16px; }
+  :root {
+    --bg:#0E1013; --nav:#13161A; --card:#181B20; --line:#22262D; --track:#2A2F37; --btn:#2A2F37; --navon:#232A35;
+    --text:#E8EAED; --text2:#B7BEC8; --muted:#9AA3AE; --dim:#6B7280; --blue:#3987E5; --orange:#D95926; --amber:#C98500;
+    --ok:#4ADE80; --warn:#FACC15; --alarm:#F87171; --cold:#7DB3FF; --dialog:#1E2228; --border:#343A44; --edge:#2A3039;
+    --onbg:#166534; --ontext2:#BBF7D0;
+    --navh:62px; --sat:env(safe-area-inset-top); --sab:env(safe-area-inset-bottom);
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; background:var(--bg); color:var(--text); }
+  body { font:15px/1.35 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; min-height:100vh;
+         -webkit-text-size-adjust:100%; }
+  .num { font-variant-numeric:tabular-nums; font-feature-settings:"tnum"; }
   .hidden { display:none !important; }
-  #toast { position:fixed; left:50%; bottom:max(20px, env(safe-area-inset-bottom)); transform:translateX(-50%);
-           background:#2a2f37; color:var(--fg); padding:10px 16px; border-radius:12px; max-width:90vw; font-size:14px;
-           opacity:0; transition:opacity .3s; pointer-events:none; }
+  button { font-family:inherit; color:inherit; border:0; cursor:pointer; }
+
+  /* ---- 上のバー（本体のヘッダー） ---- */
+  #top { position:sticky; top:0; z-index:20; background:var(--bg); border-bottom:1px solid var(--line);
+         padding:calc(var(--sat) + 8px) 12px 6px; display:grid; grid-template-columns:auto 1fr auto; gap:2px 8px; align-items:center; }
+  #top .brand { font-weight:700; font-size:17px; }
+  #top .title { font-size:16px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:flex; gap:8px; align-items:center; }
+  .demo { background:var(--amber); color:#111; font-size:12px; font-weight:700; padding:1px 6px; border-radius:4px; }
+  #clock { font-weight:700; font-size:17px; }
+  .chips { grid-column:1 / 3; display:flex; gap:10px; flex-wrap:wrap; font-size:12.5px; color:var(--text2); }
+  .chip { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
+  .chip i { width:7px; height:7px; border-radius:50%; background:var(--dim); display:inline-block; }
+  .chip i.ok { background:var(--ok); } .chip i.part { background:var(--warn); }
+  #link { justify-self:end; font-size:12px; padding:1px 8px; border-radius:999px; background:var(--btn); color:var(--muted); white-space:nowrap; }
+  #link.ok { background:#14532d; color:var(--ok); } #link.warn { background:#422006; color:var(--warn); } #link.err { background:#450a0a; color:var(--alarm); }
+
+  /* ---- ナビ（縦の画面は下、横の画面は左。本体と同じ並び） ---- */
+  #nav { position:fixed; left:0; right:0; bottom:0; z-index:30; background:var(--nav); border-top:1px solid var(--line);
+         display:grid; grid-template-columns:repeat(6, 1fr); padding:4px 4px calc(var(--sab) + 4px); }
+  #nav button { background:transparent; color:var(--muted); display:flex; flex-direction:column; align-items:center; gap:2px;
+                font-size:11px; padding:5px 0 4px; border-radius:10px; }
+  #nav button svg { width:24px; height:24px; fill:currentColor; }
+  #nav button.on { background:var(--navon); color:var(--text); }
+  main { padding:10px 10px calc(var(--navh) + var(--sab) + 18px); }
+
+  /* ---- カードとタイル ---- */
+  .card { background:var(--card); border-radius:10px; padding:10px 12px; position:relative; }
+  .tap { cursor:pointer; border:1px solid var(--edge); }
+  .tap:active { background:#232831; border-color:var(--blue); }
+  .chev::after { content:"›"; position:absolute; right:10px; top:4px; color:var(--dim); font-size:20px; }
+  .k { color:var(--muted); font-size:13.5px; }
+  .v { font-weight:700; font-size:40px; line-height:1.05; letter-spacing:.5px; }
+  .v .u, .u { font-size:15px; font-weight:400; color:var(--muted); margin-left:3px; letter-spacing:0; }
+  .tile { display:flex; flex-direction:column; justify-content:space-between; min-height:104px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .grid4 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .gap { height:8px; }
+  .dimv { color:var(--dim) !important; }
+  .warnc { color:var(--warn) !important; } .alarmc { color:var(--alarm) !important; } .coldc { color:var(--cold) !important; } .okc { color:var(--ok) !important; }
+
+  /* ホーム */
+  #pg-home .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px;
+    grid-template-areas: "soc gen" "load cab" "remain remain" "inv dcc" "sol out" "co2 co2"; }
+  #h-soc { grid-area:soc; } #h-gen { grid-area:gen; } #h-load { grid-area:load; } #h-cab { grid-area:cab; } #h-remain { grid-area:remain; }
+  #h-inv { grid-area:inv; } #h-dcc { grid-area:dcc; } #h-sol { grid-area:sol; } #h-out { grid-area:out; } #h-co2 { grid-area:co2; }
+  .envv { font-weight:700; font-size:34px; line-height:1.1; }
+  #h-co2.alarm { background:#2A1818; border-color:var(--alarm); }
+  .remain { display:flex; justify-content:space-between; gap:8px; align-items:baseline; font-size:15px; color:var(--text2); padding-right:14px; }
+  .remain b { font-weight:400; color:var(--text); }
+  .bar { height:9px; background:var(--track); border-radius:5px; overflow:hidden; margin-top:9px; }
+  .bar > div { height:100%; width:0; background:var(--ok); border-radius:5px; transition:width .4s; }
+  .sub1 { font-size:18px; font-weight:600; margin-top:2px; }
+  .sub2 { font-size:13px; color:var(--text2); }
+  .sw { width:46px; height:26px; border-radius:13px; background:#3A404A; position:relative; flex:none; }
+  .sw i { position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#9AA3AE; transition:left .2s; }
+  .sw.on { background:var(--ok); } .sw.on i { left:23px; background:#fff; }
+  .invrow { display:flex; justify-content:space-between; align-items:center; }
+  .plug { width:22px; height:22px; fill:var(--dim); margin-right:4px; vertical-align:-2px; }
+  .plug.on { fill:var(--ok); }
+
+  /* 帯（CO2・雨） */
+  .banner { display:flex; align-items:center; gap:10px; border-radius:10px; padding:9px 12px; margin-bottom:8px; }
+  .banner.co2 { background:#3A1A1A; border:1px solid var(--alarm); }
+  .banner.rain { background:#13263F; border:1px solid var(--blue); }
+  .banner .t { font-weight:700; font-size:17px; }
+  .banner.co2 .t { color:var(--alarm); }
+  .banner .s { font-size:13px; color:var(--text2); flex:1; }
+  .banner button { background:var(--btn); border-radius:8px; padding:7px 10px; font-size:13px; white-space:nowrap; }
+
+  /* 表と行 */
+  .rows { display:grid; grid-template-columns:auto 1fr; gap:8px 10px; align-items:baseline; }
+  .rows .rk { color:var(--muted); font-size:14.5px; white-space:nowrap; }
+  .rows .rv { text-align:right; font-size:15px; white-space:pre-wrap; }
+  table.bt { width:100%; border-collapse:collapse; font-size:13px; }
+  table.bt th { color:var(--muted); font-weight:400; font-size:11.5px; text-align:right; padding:2px 3px 4px; white-space:nowrap; }
+  table.bt td { text-align:right; padding:7px 3px; font-size:16px; font-weight:600; white-space:nowrap; border-top:1px solid var(--line); }
+  table.bt th:first-child, table.bt td:first-child { text-align:left; color:var(--muted); font-weight:400; }
+  table.bt tr.sel td { background:#22283A; }
+  table.bt tr.row { cursor:pointer; }
+  .note { color:var(--muted); font-size:12.5px; margin-top:8px; }
+  .cells { font-weight:700; font-size:17px; margin:6px 0; letter-spacing:.3px; }
+  .info { color:var(--text2); font-size:13px; line-height:1.55; }
+
+  /* 切り替え（充電器・車内） */
+  .seg { display:flex; gap:8px; margin-bottom:8px; }
+  .seg button { background:var(--btn); border-radius:10px; padding:9px 0; font-size:15px; flex:1; }
+  .seg button.on { background:var(--blue); color:#fff; }
+  .state { font-weight:700; font-size:22px; margin-top:auto; }
+
+  /* 最大充電電流 */
+  .maxrow { display:flex; align-items:center; gap:8px; justify-content:space-between; flex-wrap:wrap; }
+  .step { display:flex; align-items:center; gap:8px; }
+  .step button { background:var(--btn); width:48px; height:46px; border-radius:10px; font-size:26px; font-weight:700; }
+  .step .val { min-width:64px; text-align:center; font-size:32px; font-weight:700; }
+  .btn { background:var(--blue); color:#fff; border-radius:10px; padding:12px 18px; font-size:16px; }
+  .btn.sub { background:var(--btn); color:var(--text); }
+  .btn:disabled, .step button:disabled { opacity:.4; }
+
+  /* インバーター */
+  #pg-inv .invgrid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .invbig { grid-column:span 2; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:170px; gap:6px; }
+  .invbig.on { background:var(--onbg); border-color:var(--ok); }
+  .invbig svg { width:44px; height:44px; fill:var(--muted); }
+  .invbig.on svg { fill:#fff; }
+  .invbig .big { font-size:28px; font-weight:700; }
+  .invbig .hint { font-size:13.5px; color:var(--muted); }
+  .invbig.on .hint { color:var(--ontext2); }
+
+  /* 車内の照明・空調（未導入） */
+  .lights { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .lcard { min-height:84px; }
+  .lcard svg { width:22px; height:22px; fill:var(--dim); }
+  .lcard .n { font-size:16px; margin-top:4px; }
+  .lcard .s { font-size:12.5px; color:var(--dim); }
+  .acrow { display:flex; gap:6px; align-items:center; margin:6px 0; flex-wrap:wrap; }
+  .acrow .rk { color:var(--muted); width:56px; font-size:14px; }
+  .acrow > button { background:var(--btn); border-radius:8px; padding:9px 0; flex:1; font-size:14px; min-width:54px; }
+
+  /* 設定（接続） */
+  .devs td { padding:6px 2px; font-size:14px; border-top:1px solid var(--line); }
+  .devs td:last-child { text-align:right; }
+  .p { margin:6px 0; color:var(--text2); font-size:14px; }
+
+  /* 確認の画面（本体の dlg と同じ） */
+  dialog { background:var(--dialog); color:var(--text); border:1px solid var(--border); border-radius:14px; padding:18px; width:min(92vw, 420px); }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+  dialog h2 { font-size:19px; margin:0 0 10px; line-height:1.4; }
+  dialog .b { font-size:14.5px; color:var(--text2); line-height:1.55; }
+  dialog .btns { display:flex; gap:10px; justify-content:flex-end; margin-top:18px; }
+  dialog .btns button { border-radius:10px; padding:11px 18px; font-size:15.5px; }
+  #toast { position:fixed; left:50%; bottom:calc(var(--navh) + var(--sab) + 16px); transform:translateX(-50%); z-index:50;
+           background:#2A2F37; color:var(--text); padding:10px 16px; border-radius:12px; max-width:90vw; font-size:14px;
+           opacity:0; transition:opacity .3s; pointer-events:none; text-align:center; }
   #toast.show { opacity:1; }
+
+  /* ---- 横の画面（本体と同じ：左のナビ、4 列） ---- */
+  @media (orientation:landscape) and (min-width:700px) {
+    :root { --navw:84px; }
+    #nav { top:0; right:auto; width:calc(var(--navw) + env(safe-area-inset-left)); grid-template-columns:1fr; grid-auto-rows:min-content;
+           align-content:start; gap:4px; border-top:0; border-right:1px solid var(--line);
+           padding:calc(var(--sat) + 6px) 6px 6px calc(env(safe-area-inset-left) + 6px); }
+    #nav button { padding:8px 0; font-size:12px; }
+    #top, main { margin-left:calc(var(--navw) + env(safe-area-inset-left)); }
+    #top { grid-template-columns:auto auto 1fr auto auto; }
+    #top .chips { grid-column:auto; grid-row:1; justify-self:end; grid-column-start:3; }
+    #clock { grid-column-start:4; grid-row:1; } #link { grid-column-start:5; grid-row:1; }
+    main { padding-bottom:16px; }
+    .banner.rain br { display:none; } .banner.rain .s { margin-left:10px; } .banner { padding:6px 12px; }
+    #toast { bottom:20px; }
+    /* 本体と同じ形：左は 上のタイル・残量の帯・下のタイル、右の列は 車内・車外・CO2 を同じ高さで（20 px の行で割り付け） */
+    #pg-home .grid { grid-template-columns:1fr 1fr 1fr .9fr; grid-template-areas:none; grid-auto-rows:20px; }
+    #pg-home .tile { min-height:0; }
+    #h-soc { grid-area:1 / 1 / span 6 / span 1; } #h-gen { grid-area:1 / 2 / span 6 / span 1; } #h-load { grid-area:1 / 3 / span 6 / span 1; }
+    #h-remain { grid-area:7 / 1 / span 3 / span 3; }
+    #h-inv { grid-area:10 / 1 / span 6 / span 1; } #h-dcc { grid-area:10 / 2 / span 6 / span 1; } #h-sol { grid-area:10 / 3 / span 6 / span 1; }
+    #h-cab { grid-area:1 / 4 / span 5 / span 1; } #h-out { grid-area:6 / 4 / span 5 / span 1; } #h-co2 { grid-area:11 / 4 / span 5 / span 1; }
+    .grid4 { grid-template-columns:repeat(4, 1fr); }
+    .lights { grid-template-columns:1fr 1fr 1fr; }
+    #pg-inv .invgrid { grid-template-columns:1.15fr 1fr 1fr; }
+    .invbig { grid-column:auto; grid-row:span 2; }
+  }
 </style>
 </head>
 <body>
-<h1><span>VanMon <small id="ver"></small></span><span class="badge" id="link">未接続</span></h1>
+<header id="top">
+  <span class="brand">VanMon</span>
+  <span class="title"><span class="demo hidden" id="demo">DEMO</span><span id="ptitle">ホーム</span></span>
+  <span id="clock" class="num">--:--</span>
+  <div class="chips">
+    <span class="chip"><i id="c0"></i><span id="c0t">電池 0/3</span></span>
+    <span class="chip"><i id="c1"></i>DCC</span>
+    <span class="chip"><i id="c2"></i>SOL</span>
+    <span class="chip"><i id="c3"></i>INV</span>
+  </div>
+  <span id="link">未接続</span>
+</header>
 
-<div class="card" id="connect-card">
-  <div class="head"><span class="title">VanMon とつなぐ</span></div>
-  <p>Bluetooth で VanMon（車のモニター）に接続します。</p>
-  <div class="row"><button id="btn-connect">接続</button><button class="sub hidden" id="btn-disconnect">切断</button></div>
-  <p class="note" id="connect-note">
-    初めての iPhone は、VanMon の 設定 → 機器 →「新しい iPhone を登録する」を押してから 2 分以内に「接続」を押し、
-    VanMon の画面に出る 6 桁の数字を iPhone に入力してください。<br>
-    このページは Bluefy など Web Bluetooth に対応したブラウザで開いてください（Safari では使えません）。
-  </p>
-  <p class="err hidden" id="connect-err"></p>
-</div>
-
-<div id="main" class="hidden">
-  <div class="card warn hidden" id="demo">デモ表示：VanMon に機器が登録されていないため、作り物の値です。</div>
-  <div class="card hidden" id="rain-card"><span id="rain-text"></span></div>
-
-  <div class="card">
-    <div class="head"><span class="title">バッテリー</span><span class="badge" id="bank-badge">--</span></div>
-    <div class="big">
-      <span><span class="v" id="soc">--</span><span class="u">%</span></span>
-      <span><span class="v" id="bank-w">--</span><span class="u">W</span></span>
-    </div>
-    <div class="bar"><div id="soc-bar"></div></div>
-    <div class="grid">
-      <div class="kv"><div class="k">電圧</div><div class="v" id="bank-v">--</div></div>
-      <div class="kv"><div class="k">電流</div><div class="v" id="bank-a">--</div></div>
-      <div class="kv"><div class="k" id="eta-k">残り</div><div class="v" id="eta">--</div></div>
-      <div class="kv"><div class="k">温度</div><div class="v" id="bank-t">--</div></div>
-    </div>
-    <table style="margin-top:10px">
-      <thead><tr><th>電池</th><th>残量</th><th>電圧</th><th>電流</th><th>温度</th><th>セル差</th></tr></thead>
-      <tbody id="batts"></tbody>
-    </table>
+<main>
+  <div class="banner co2 hidden" id="co2-banner">
+    <span class="t">換気してください</span><span class="s" id="co2-banner-s"></span><button id="co2-mute">30分止める</button>
+  </div>
+  <div class="banner rain hidden" id="rain-banner">
+    <span style="flex:1"><span class="t" id="rain-t"></span><br><span class="s" id="rain-s"></span></span><button id="rain-close">閉じる</button>
   </div>
 
-  <div class="card">
-    <div class="head"><span class="title">走行充電器・ソーラー</span><span class="badge" id="dcc-badge">--</span></div>
+  <!-- ホーム（本体のホームと同じタイル） -->
+  <section class="page" id="pg-home">
     <div class="grid">
-      <div class="kv"><div class="k">オルタネーター</div><div class="v" id="alt-w">--</div></div>
-      <div class="kv"><div class="k">ソーラー（DCC）</div><div class="v" id="dpv-w">--</div></div>
-      <div class="kv"><div class="k">ソーラー（別）</div><div class="v" id="spv-w">--</div></div>
-      <div class="kv"><div class="k">充電電流</div><div class="v" id="chg-a">--</div></div>
-      <div class="kv"><div class="k">本体温度</div><div class="v" id="dcc-t">--</div></div>
-      <div class="kv"><div class="k">今日の発電</div><div class="v" id="wh">--</div></div>
+      <div class="card tile tap chev" id="h-soc" data-go="batt"><span class="k">SOC</span><span class="v num"><span id="h-soc-v">--</span><span class="u">%</span></span></div>
+      <div class="card tile tap chev" id="h-gen" data-go="chg"><span class="k">発電</span><span class="v num"><span id="h-gen-v">--</span><span class="u">W</span></span></div>
+      <div class="card tile tap chev" id="h-load" data-go="inv"><span class="k">消費</span><span class="v num"><span id="h-load-v">--</span><span class="u">W</span></span></div>
+      <div class="card tile tap chev" id="h-cab" data-go="room"><span class="k">車内</span>
+        <span><span class="envv num" id="h-cab-t">--</span><span class="u">℃</span><br><span class="envv num" style="font-size:26px" id="h-cab-h">--</span><span class="u">%</span></span></div>
+      <div class="card tap chev" id="h-remain" data-go="batt">
+        <div class="remain"><span id="h-remain-t">合計残量 --</span><b id="h-eta"></b></div>
+        <div class="bar"><div id="h-bar"></div></div>
+      </div>
+      <div class="card tile tap" id="h-inv">
+        <div class="invrow"><span class="k">インバーター</span><span class="sw" id="h-inv-sw"><i></i></span></div>
+        <span class="v num" style="font-size:34px"><svg class="plug" id="h-inv-icon" viewBox="0 0 24 24"><path d="M16 7V3h-2v4h-4V3H8v4H7a1 1 0 0 0-1 1v4a6 6 0 0 0 5 5.9V21h2v-3.1A6 6 0 0 0 18 12V8a1 1 0 0 0-1-1h-1z"/></svg><span id="h-inv-w">--</span><span class="u">W</span></span>
+        <span><span class="sub1" id="h-inv-st">不明</span><br><span class="sub2" id="h-inv-t">本体 --</span></span>
+      </div>
+      <div class="card tile tap chev" id="h-dcc" data-go="chg"><span class="k">走行充電器</span>
+        <span class="v num" style="font-size:34px"><span id="h-dcc-w">--</span><span class="u">W</span></span>
+        <span><span class="sub1" id="h-dcc-st">未接続</span><br><span class="sub2"><span id="h-dcc-sub">--</span><span id="h-dcc-temp"></span></span></span></div>
+      <div class="card tile tap chev" id="h-sol" data-go="sol"><span class="k">ソーラー</span>
+        <span class="v num" style="font-size:34px"><span id="h-sol-w">--</span><span class="u">W</span></span>
+        <span><span class="sub1" id="h-sol-st">未登録</span><br><span class="sub2" id="h-sol-sub">--</span></span></div>
+      <div class="card tile tap chev" id="h-out" data-go="room"><span class="k">車外</span>
+        <span><span class="envv num" id="h-out-t">--</span><span class="u">℃</span><br><span class="envv num" style="font-size:26px" id="h-out-h">--</span><span class="u">%</span></span></div>
+      <div class="card tile tap" id="h-co2" data-go="room"><div class="invrow"><span class="k">CO2</span><span class="k" id="h-co2-l"></span></div>
+        <span class="v num"><span id="h-co2-v">--</span><span class="u">ppm</span></span></div>
     </div>
-    <div style="margin-top:12px">
-      <div class="k" style="color:var(--dim);font-size:12px">最大充電電流（いま <span id="max-now">--</span>）</div>
-      <div class="row" style="margin-top:6px">
-        <div class="step">
-          <button class="sub" id="max-minus">−</button>
-          <span class="val" id="max-set">--</span>
-          <button class="sub" id="max-plus">＋</button>
+  </section>
+
+  <!-- 電池 -->
+  <section class="page hidden" id="pg-batt">
+    <div class="grid4">
+      <div class="card tile"><span class="k">SOC</span><span class="v num"><span id="b-soc">--</span><span class="u">%</span></span></div>
+      <div class="card tile"><span class="k">電流</span><span class="v num"><span id="b-cur">--</span><span class="u">A</span></span></div>
+      <div class="card tile"><span class="k">電力</span><span class="v num"><span id="b-pow">--</span><span class="u">W</span></span></div>
+      <div class="card tile"><span class="k">電圧</span><span class="v num"><span id="b-volt">--</span><span class="u">V</span></span></div>
+    </div>
+    <div class="gap"></div>
+    <div class="card">
+      <div style="overflow-x:auto"><table class="bt num">
+        <thead><tr><th>#</th><th>SOC</th><th>電圧</th><th>電流</th><th>電流比</th><th>セル℃</th><th>BMS℃</th><th>セル差</th></tr></thead>
+        <tbody id="b-rows"></tbody>
+      </table></div>
+      <div class="note" id="b-note"></div>
+    </div>
+    <div class="gap"></div>
+    <div class="card">
+      <div style="font-size:16px" id="b-dt">電池 1 の詳細</div>
+      <div class="cells num" id="b-cells"></div>
+      <div class="info" id="b-info"></div>
+    </div>
+  </section>
+
+  <!-- 充電器（走行充電器・ソーラー） -->
+  <section class="page hidden" id="pg-chg">
+    <div class="seg"><button id="seg-dcc" class="on">走行充電器</button><button id="seg-sol">ソーラー</button></div>
+    <div id="chg-dcc">
+      <div class="grid4">
+        <div class="card tile"><span class="k">充電電流</span><span class="v num"><span id="d-cur">--</span><span class="u">A</span></span></div>
+        <div class="card tile"><span class="k">出力</span><span class="v num"><span id="d-out">--</span><span class="u">W</span></span></div>
+        <div class="card tile"><span class="k">本体温度</span><span class="v num"><span id="d-temp">--</span><span class="u">℃</span></span></div>
+        <div class="card tile"><span class="k">状態</span><span class="state" id="d-state">--</span></div>
+      </div>
+      <div class="gap"></div>
+      <div class="card rows num">
+        <span class="rk">入力 オルタ</span><span class="rv" id="d-in">--</span>
+        <span class="rk">入力 ソーラー</span><span class="rv" id="d-pv">--</span>
+        <span class="rk">出力 / 効率</span><span class="rv" id="d-eff">--</span>
+        <span class="rk">今日</span><span class="rv" id="d-today">--</span>
+      </div>
+      <div class="note warnc hidden" id="d-alarm"></div>
+      <div class="gap"></div>
+      <div class="card">
+        <div class="maxrow">
+          <span><span class="k">最大充電電流（10〜50 A）</span><br><span id="d-max-now">現在 --</span></span>
+          <span class="step"><button id="max-minus">-</button><span class="val num" id="max-set">--</span><span class="u" style="margin-left:-6px">A</span><button id="max-plus">+</button></span>
+          <button class="btn" id="max-apply">書き込む</button>
         </div>
-        <button id="max-apply">変更する</button>
       </div>
     </div>
-  </div>
-
-  <div class="card">
-    <div class="head"><span class="title">インバーター</span><span class="badge" id="inv-badge">--</span></div>
-    <div class="grid">
-      <div class="kv"><div class="k">消費</div><div class="v" id="inv-w">--</div></div>
+    <div id="chg-sol" class="hidden">
+      <div class="grid4">
+        <div class="card tile"><span class="k">発電</span><span class="v num"><span id="s-pow">--</span><span class="u">W</span></span></div>
+        <div class="card tile"><span class="k">パネル電流</span><span class="v num"><span id="s-cur">--</span><span class="u">A</span></span></div>
+        <div class="card tile"><span class="k">パネル電圧</span><span class="v num"><span id="s-volt">--</span><span class="u">V</span></span></div>
+        <div class="card tile"><span class="k">状態</span><span class="state" id="s-state">--</span></div>
+      </div>
+      <div class="gap"></div>
+      <div class="card rows num">
+        <span class="rk">バッテリーへ</span><span class="rv" id="s-chg">--</span>
+        <span class="rk">今日</span><span class="rv" id="s-today">--</span>
+      </div>
+      <div class="note">ソーラー充電コントローラー（設定 → 機器 → ソーラー）の値です。走行充電器につないだパネルは走行充電器の画面に出ています。</div>
     </div>
-    <div class="row" style="margin-top:10px">
-      <button class="sub" id="inv-on">ON にする</button>
-      <button class="sub" id="inv-off">OFF にする</button>
-    </div>
-  </div>
+  </section>
 
-  <div class="card">
-    <div class="head"><span class="title">車内・車外</span></div>
-    <div class="grid">
-      <div class="kv"><div class="k">車内</div><div class="v" id="in-t">--</div></div>
-      <div class="kv"><div class="k">車外</div><div class="v" id="out-t">--</div></div>
-      <div class="kv"><div class="k">CO2</div><div class="v" id="co2">--</div></div>
-      <div class="kv"><div class="k">電装ボックス</div><div class="v" id="box-t">--</div></div>
+  <!-- インバーター -->
+  <section class="page hidden" id="pg-inv">
+    <div class="invgrid">
+      <div class="card invbig tap" id="i-btn">
+        <svg viewBox="0 0 24 24"><path d="M11 3h2v10h-2zM16.6 5.4l1.4-1.4A9 9 0 1 1 6 4l1.4 1.4A7 7 0 1 0 16.6 5.4z"/></svg>
+        <span class="big" id="i-lbl">不明</span><span class="hint" id="i-hint">タップで ON</span>
+      </div>
+      <div class="card tile"><span class="k">消費 ・ 本体から</span><span class="v num"><span id="i-load">--</span><span class="u">W</span></span></div>
+      <div class="card tile"><span class="k">DC 入力 ・ 計算</span><span class="v num"><span id="i-dc">--</span><span class="u">W</span></span></div>
+      <div class="card tile"><span class="k">入力電圧 ・ 電池</span><span class="v num"><span id="i-volt">--</span><span class="u">V</span></span></div>
+      <div class="card tile"><span class="k">本体温度</span><span class="v num"><span id="i-temp">--</span><span class="u">℃</span></span></div>
     </div>
-  </div>
+    <div class="gap"></div>
+    <div class="card rows">
+      <span class="rk">通信</span><span class="rv" id="i-link">--</span>
+      <span class="rk">予備</span><span class="rv">SwitchBot の Bot でボタンを押す ・ 未設定</span>
+    </div>
+  </section>
 
-  <div class="card">
-    <div class="head"><span class="title">つないでいる機器</span></div>
-    <table><tbody id="devs"></tbody></table>
-    <p class="note">更新 <span id="updated">--</span>（2 秒ごと）</p>
-  </div>
-</div>
+  <!-- 車内 -->
+  <section class="page hidden" id="pg-room">
+    <div class="seg"><button data-rt="0">照明</button><button data-rt="1">空調</button><button data-rt="2" class="on">空気・温度</button></div>
+    <div id="rt0" class="hidden">
+      <div class="lights" id="lights"></div>
+      <div class="gap"></div>
+      <div class="grid2"><button class="btn sub nolight">☾ 就寝 ・ サイド1だけ</button><button class="btn sub nolight">すべて消灯</button></div>
+    </div>
+    <div id="rt1" class="hidden">
+      <div class="card">
+        <div class="acrow"><span class="rk">リブコン</span><button class="noir">ON</button><button class="noir">OFF</button>
+          <span class="step"><button class="noir">-</button><span class="val num">25</span><span class="u" style="margin-left:-6px">℃</span><button class="noir">+</button></span></div>
+        <div class="acrow"><span class="rk">モード</span><button class="noir">冷房</button><button class="noir">暖房</button><button class="noir">除湿</button><button class="noir">送風</button></div>
+        <div class="acrow"><span class="rk">風量</span><button class="noir">自動</button><button class="noir">弱</button><button class="noir">中</button><button class="noir">強</button></div>
+      </div>
+      <div class="gap"></div>
+      <div class="card"><div class="acrow"><span class="rk">ほか</span><button class="noir">扇風機2</button><button class="noir">リビング オン</button><button class="noir">リビング オフ</button></div></div>
+      <div class="note">赤外線で送るだけなので、実際に動いたかは分かりません。</div>
+    </div>
+    <div id="rt2">
+      <div class="grid4">
+        <div class="card tile"><span class="k">CO2</span><span class="v num"><span id="r-co2">--</span><span class="u">ppm</span></span></div>
+        <div class="card tile"><span class="k">車内</span><span class="v num"><span id="r-cab">--</span><span class="u">℃</span></span></div>
+        <div class="card tile"><span class="k">車外</span><span class="v num"><span id="r-out">--</span><span class="u">℃</span></span></div>
+        <div class="card tile"><span class="k">電装ボックス</span><span class="v num"><span id="r-box">--</span><span class="u">℃</span></span></div>
+      </div>
+      <div class="gap"></div>
+      <div class="card rows num">
+        <span class="rk">CO2</span><span class="rv" id="r-co2l">--</span>
+        <span class="rk">湿度</span><span class="rv" id="r-hum">--</span>
+        <span class="rk">結露</span><span class="rv" id="r-dew">--</span>
+        <span class="rk">走行充電器</span><span class="rv" id="r-diff">--</span>
+        <span class="rk">電池の充電</span><span class="rv" id="r-chgt">--</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 設定（接続と機器） -->
+  <section class="page hidden" id="pg-set">
+    <div class="card">
+      <div style="font-size:16px;font-weight:600">VanMon とつなぐ</div>
+      <p class="p">Bluetooth で VanMon（車のモニター）に接続します。</p>
+      <div class="grid2"><button class="btn" id="btn-connect">接続</button><button class="btn sub hidden" id="btn-disconnect">切断</button>
+        <button class="btn sub" id="btn-demo">デモを見る</button></div>
+      <p class="p" id="connect-note">
+        初めての iPhone は、VanMon の 設定 → 機器 →「新しい iPhone を登録する」を押してから 2 分以内に「接続」を押し、
+        VanMon の画面に出る 6 桁の数字を iPhone に入力してください。<br>
+        このページは Bluefy など Web Bluetooth に対応したブラウザで開いてください（Safari では使えません）。
+      </p>
+      <p class="p alarmc hidden" id="connect-err"></p>
+      <p class="p warnc hidden" id="legacy-note">本体のファームが 0.6.0 より前なので、出せる値が少なくなっています。本体を新しくすると、本体と同じ画面がすべて出ます。</p>
+    </div>
+    <div class="gap"></div>
+    <div class="card">
+      <div style="font-size:16px;font-weight:600;margin-bottom:4px">機器</div>
+      <table class="devs" style="width:100%;border-collapse:collapse"><tbody id="devs"></tbody></table>
+      <p class="note">本体 <span id="ver">--</span> ・ 更新 <span id="updated">--</span>（2 秒ごと）</p>
+    </div>
+  </section>
+</main>
+
+<nav id="nav">
+  <button data-pg="home" class="on"><svg viewBox="0 0 24 24"><path d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3z"/></svg>ホーム</button>
+  <button data-pg="batt"><svg viewBox="0 0 24 24"><path d="M9 2h6v2h2a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h2z"/></svg>電池</button>
+  <button data-pg="chg"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>充電器</button>
+  <button data-pg="inv"><svg viewBox="0 0 24 24"><path d="M16 7V3h-2v4h-4V3H8v4H7a1 1 0 0 0-1 1v4a6 6 0 0 0 5 5.9V21h2v-3.1A6 6 0 0 0 18 12V8a1 1 0 0 0-1-1h-1z"/></svg>INV</button>
+  <button data-pg="room"><svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2zM9 20h6v1a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1z"/></svg>車内</button>
+  <button data-pg="set"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>設定</button>
+</nav>
 
 <dialog id="confirm">
   <h2 id="c-title"></h2>
-  <div id="c-body"></div>
-  <div class="btns"><button class="sub" id="c-cancel">やめる</button><button id="c-ok">実行</button></div>
+  <div class="b" id="c-body"></div>
+  <div class="btns"><button class="btn sub" id="c-cancel">キャンセル</button><button class="btn" id="c-ok">実行</button></div>
 </dialog>
 <div id="toast"></div>
 
 <script>
 'use strict';
-// GATT of VanMon (firmware main/ble_app.c)
+// ---------- 本体の GATT（firmware main/ble_app.c） ----------
 const SVC  = '5c3a0001-8d1e-4b6f-a2c4-7e9f0b1d2c3a';
 const STAT = '5c3a0002-8d1e-4b6f-a2c4-7e9f0b1d2c3a';
 const CMD  = '5c3a0003-8d1e-4b6f-a2c4-7e9f0b1d2c3a';
 const RES  = '5c3a0004-8d1e-4b6f-a2c4-7e9f0b1d2c3a';
+const PG = { home: 1, batt: 2, chg: 3, room: 4 };       // 命令 {"c":"pg","a":k} の k（main/ble_app.h の BLE_APP_PG_*）
+const NEED = { home: 0, batt: PG.batt, chg: PG.chg, inv: 0, room: PG.room, set: PG.room };   // ホームのほかに読むページ
+const KEY = { 2: 'batt', 3: 'chg', 4: 'room' };
+const TITLE = { home: 'ホーム', batt: 'バッテリー', chg: '走行充電器', inv: 'インバーター', room: '車内', set: '設定' };
 const DEV_NAMES = ['電池 1', '電池 2', '電池 3', '走行充電器', 'ソーラー'];
 const DEV_STATE = ['未登録', '探しています', '接続中…', '通信中', '応答なし'];
-const RAIN_LVL = ['', '弱い雨', '雨', 'やや強い雨', '強い雨', '激しい雨', '非常に激しい雨', '猛烈な雨'];
+const RAIN_TXT = ['', '1 mm/h 未満', '1〜5 mm/h', '5〜10 mm/h', '10〜20 mm/h', '20〜30 mm/h', '30〜50 mm/h', '50〜80 mm/h', '80 mm/h 以上'];
+const RETRY_MS = [3000, 10000, 30000, 60000];          // 自動の再接続の間隔（これで尽きたらやめる）
+// 本体の文（components/vanmon_proto/vanmon_proto.c）
+const DCC_STATE = { 0: '停止', 1: '起動', 2: 'MPPT', 3: '均等充電', 4: 'ブースト', 5: 'フロート', 6: '電流制限', 8: 'オルタ直結' };
+const LT_STATE = { 0: '放電', 1: '充電', 4: '充電禁止' };
+const LT_PROT = [[0x4, '過充電'], [0x20, '過放電'], [0x40, '充電過電流'], [0x80, '放電過電流'], [0x100, '高温1'], [0x200, '高温2'],
+                 [0x400, '低温1'], [0x800, '低温2'], [0x4000, '短絡']];
+const LT_PROT_KNOWN = 0x4FE4;
+const DCC_A1 = [[11, '低温停止'], [10, 'BMS過充電保護'], [9, 'スターター逆接'], [8, 'オルタ過電圧'], [4, 'オルタ過電流'], [3, 'コントローラ過熱2']];
+const DCC_A2 = [[12, 'ソーラー逆接'], [9, 'ソーラー過電圧'], [7, 'ソーラー過電流'], [6, 'バッテリー過熱'], [5, 'コントローラ過熱'],
+                [2, 'バッテリー低電圧'], [1, 'バッテリー過電圧'], [0, 'バッテリー過放電']];
+const LIGHTS = ['玄関', 'キッチン', 'リビング メイン', 'サイド1', 'サイド2'];
+const BULB = '<svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2zM9 20h6v1a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1z"/></svg>';
 
 const $ = id => document.getElementById(id);
 let device = null, chStat = null, chCmd = null, chRes = null;
-let pollTimer = null, busy = false, last = null, cmdId = 1, maxSet = null, userClosed = false;
-const pending = new Map();   // command id -> resolve
+let pollTimer = null, polling = false, cmdId = 1, userClosed = false;
+let everRead = false, retryN = 0, retryTimer = null, opening = false;
+let legacy = false;                                     // 0.6.0 より前のファーム（ページが無い）
+let demo = false, demoTimer = null;
+let page = 'set', solar = false, btSel = 0, roomTab = 2, maxSet = null, co2MuteUntil = 0, rainClosed = null;
+const D = { home: null, batt: null, chg: null, room: null, at: 0 };   // 最後に読めたページ
+const pending = new Map();                              // command id -> resolve
 
+// GATT の操作は 1 度に 1 つ（Web Bluetooth は重ねると「操作中」で失敗する）
+let gq = Promise.resolve();
+function gatt(fn) { const p = gq.then(fn, fn); gq = p.catch(() => {}); return p; }
+const enc = o => new TextEncoder().encode(JSON.stringify(o));
+const dec = v => new TextDecoder().decode(v);
+
+// ---------- 表示の小物 ----------
 function toast(t, ms = 3500) {
   const e = $('toast'); e.textContent = t; e.classList.add('show');
   clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('show'), ms);
 }
-function setLink(text, cls) { const b = $('link'); b.textContent = text; b.className = 'badge ' + (cls || ''); }
+function setLink(text, cls) { const b = $('link'); b.textContent = text; b.className = cls || ''; }
 function showErr(t) { const e = $('connect-err'); e.textContent = t || ''; e.classList.toggle('hidden', !t); }
-const num = (v, d = 0, u = '') => (v === undefined || v === null || Number.isNaN(v)) ? '--'
-  : `${Number(v).toFixed(d)}${u ? `<small>${u}</small>` : ''}`;
+const ok = v => v !== undefined && v !== null && !(typeof v === 'number' && Number.isNaN(v));
+const f = (v, d = 0) => ok(v) ? Number(v).toFixed(d) : '--';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// 数のタイル：値が無ければ「--」を暗い色で（本体の tile_set）
+function tile(id, valid, text, cls) {
+  const e = $(id); e.textContent = valid ? text : '--';
+  if (e.dataset.base === undefined) e.dataset.base = e.className;   // HTML に書いた class（envv など）は残す
+  e.className = (e.dataset.base + ' ' + (valid ? (cls || '') : 'dimv')).trim();
+}
+function txt(id, t, cls) { const e = $(id); e.textContent = t; if (cls !== undefined) e.className = cls; }
+function show(id, on) { $(id).classList.toggle('hidden', !on); }
+function tempCls(t, warn, alarm, coldBlue) {           // 本体の temp_color
+  if (t >= alarm) return 'alarmc'; if (t >= warn) return 'warnc'; if (coldBlue && t < 0) return 'coldc'; return '';
+}
+function protText(p) {                                  // 本体の lt_prot_text
+  const out = LT_PROT.filter(([b]) => p & b).map(([, n]) => n);
+  const unk = (p & ~LT_PROT_KNOWN) >>> 0;
+  if (unk) out.push('不明bit 0x' + unk.toString(16));
+  return out.join('・');
+}
+function dccAlarmText(a1, a2) {                         // 本体の dcc_alarm_text（ビットの意味は未検証）
+  return [...DCC_A1.filter(([b]) => a1 >> b & 1), ...DCC_A2.filter(([b]) => a2 >> b & 1)].map(([, n]) => n).join('・');
+}
+function fmtEta(k, h) {                                 // 本体の fmt_eta
+  if (k === 2) return h >= 99 ? '空まで 99 時間以上' : `空まで 約 ${h.toFixed(0)} 時間`;
+  if (k === 1) return `満充電まで 約 ${h.toFixed(1)} 時間`;
+  return '';
+}
+const dewPoint = (t, rh) => { if (rh < 1) rh = 1; const a = 17.62, b = 243.12; const g = Math.log(rh / 100) + a * t / (b + t); return b * g / (a - g); };
+const glassTemp = (tin, tout) => tout + 0.25 * (tin - tout);   // 本体の vm_glass_temp（係数は未検証）
 
-function confirmDialog(title, body, okText = '実行', danger = false) {
+function confirmDialog(title, body, okText, color) {
   return new Promise(res => {
     $('c-title').textContent = title; $('c-body').textContent = body;
-    const ok = $('c-ok'); ok.textContent = okText; ok.className = danger ? 'danger' : '';
+    const okb = $('c-ok'); okb.textContent = okText; okb.style.background = color || 'var(--blue)';
     const d = $('confirm');
-    const done = v => { d.close(); ok.onclick = null; $('c-cancel').onclick = null; res(v); };
-    ok.onclick = () => done(true); $('c-cancel').onclick = () => done(false);
+    const done = v => { d.close(); okb.onclick = null; $('c-cancel').onclick = null; res(v); };
+    okb.onclick = () => done(true); $('c-cancel').onclick = () => done(false);
     d.showModal();
   });
 }
 
-// ---------- connection ----------
+// ---------- ページの切り替え ----------
+function go(p) {
+  if (p === 'sol') { p = 'chg'; solar = true; }
+  else if (p === 'chg' && page !== 'chg') solar = false;
+  page = p;
+  document.querySelectorAll('.page').forEach(s => s.classList.toggle('hidden', s.id !== 'pg-' + p));
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.pg === p));
+  window.scrollTo(0, 0);
+  render();
+  if (chStat && !legacy) poll();
+}
+
+// ---------- 接続（0.5 の版と同じ流れ） ----------
 async function connect() {
   showErr('');
   if (!navigator.bluetooth) { showErr('このブラウザは Web Bluetooth に対応していません。Bluefy で開いてください。'); return; }
+  if (opening) return;
+  stopDemo();
   try {
     if (!device) {
       device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }], optionalServices: [SVC] });
       device.addEventListener('gattserverdisconnected', onDisconnected);
     }
     userClosed = false;
-    await openGatt();
+    clearTimeout(retryTimer); retryTimer = null; retryN = 0;
+    await openGatt(true);
   } catch (e) {
     setLink('未接続');
-    if (e && e.name === 'NotFoundError') return;          // picker closed
+    if (e && e.name === 'NotFoundError') return;
     showErr('接続できませんでした：' + (e && e.message ? e.message : e) +
             '（初めての iPhone なら、VanMon で「新しい iPhone を登録する」を押してからもう一度）');
   }
 }
 
-async function openGatt() {
-  setLink('接続中…', 'warn');
-  const server = await device.gatt.connect();
+async function openGatt(manual) {
+  opening = true;
+  try { await openGattBody(manual); } finally { opening = false; }
+}
+
+async function getChars() {
+  const server = device.gatt.connected ? device.gatt : await device.gatt.connect();
   const svc = await server.getPrimaryService(SVC);
   chStat = await svc.getCharacteristic(STAT);
   chCmd = await svc.getCharacteristic(CMD);
   chRes = await svc.getCharacteristic(RES);
-  await readStatus();                                     // first encrypted read: iOS asks for the 6-digit code if new
+}
+
+async function openGattBody(manual) {
+  setLink('接続中…', 'warn');
+  await getChars();
+  // 最初の暗号化した読み取り（新しい iPhone なら 6 桁を聞かれる）。失敗したら 1 回だけ特性を取り直して読み直す
+  // （本体を新しくした直後に iPhone が覚えていた GATT が古いと失敗することがある。未検証）。それでも失敗したら切る：
+  // 手で押した接続（または一度も読めていない相手）なら、登録が無いか消えたとみて自動の再接続をしない
+  let v0;
+  try { v0 = await gatt(() => chStat.readValue()); }
+  catch (e) {
+    try { await new Promise(r => setTimeout(r, 1500)); await getChars(); v0 = await gatt(() => chStat.readValue()); }
+    catch (e2) {
+      if (manual || !everRead) userClosed = true;
+      try { device.gatt.disconnect(); } catch {}
+      throw e2;
+    }
+  }
+  everRead = true; retryN = 0;
+  clearTimeout(retryTimer); retryTimer = null;
   try {
-    await chRes.startNotifications();
-    chRes.addEventListener('characteristicvaluechanged', ev => onResult(new TextDecoder().decode(ev.target.value)));
+    await gatt(() => chRes.startNotifications());
+    chRes.addEventListener('characteristicvaluechanged', ev => onResult(dec(ev.target.value)));
   } catch (e) { console.warn('notify', e); }
+  // ページを知っているファームか：ホームのページを読んでみる（"nb" があれば 0.6.0 以上）
+  legacy = false;
+  try {
+    const h = await readPage(PG.home);
+    if (!h || h.nb === undefined) legacy = true; else { D.home = h; D.at = Date.now(); }
+  } catch { legacy = true; }
+  if (legacy) { try { takeLegacy(JSON.parse(dec(v0))); } catch {} }
+  show('legacy-note', legacy);
   setLink('接続中', 'ok');
-  $('connect-card').querySelector('#btn-connect').classList.add('hidden');
-  $('btn-disconnect').classList.remove('hidden');
-  $('connect-note').classList.add('hidden');
-  $('main').classList.remove('hidden');
+  show('btn-connect', false); show('btn-disconnect', true); show('btn-demo', false); show('connect-note', false);
   clearInterval(pollTimer);
-  pollTimer = setInterval(readStatus, 2000);
+  pollTimer = setInterval(poll, 2000);
+  go(page === 'set' ? 'home' : page);
 }
 
 function onDisconnected() {
   clearInterval(pollTimer); pollTimer = null;
   chStat = chCmd = chRes = null;
-  for (const r of pending.values()) r({ ok: false, msg: '切断されました' });
+  // 送った直後に切れると、本体が書いた後のこともある：結果が分からないと伝える
+  for (const r of pending.values()) r({ ok: false, msg: '切断されました（書けたかは、つなぎ直して「いま」の値で確かめてください）' });
   pending.clear();
   setLink('切断', 'err');
-  $('btn-connect').classList.remove('hidden');
-  $('btn-disconnect').classList.add('hidden');
-  if (!userClosed && device) {                              // try to come back by itself
-    setTimeout(() => { if (!userClosed && device && !device.gatt.connected) openGatt().catch(() => setLink('切断', 'err')); }, 3000);
+  show('btn-connect', true); show('btn-disconnect', false); show('btn-demo', true);
+  if (!userClosed && device && everRead) scheduleRetry();
+}
+
+// 予約はいつも 1 本だけ（切断のイベントと失敗の catch の両方から呼ばれる）
+function scheduleRetry() {
+  if (retryTimer || opening) return;
+  if (retryN >= RETRY_MS.length) {
+    showErr('VanMon に再接続できませんでした。近くで「接続」を押してください（本体で登録を消したなら、「新しい iPhone を登録する」を押してから）。');
+    return;
   }
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (userClosed || !device || device.gatt.connected) return;
+    openGatt(false).catch(() => { setLink('切断', 'err'); if (!userClosed) scheduleRetry(); });
+  }, RETRY_MS[retryN++]);
 }
 
-function disconnect() { userClosed = true; if (device && device.gatt.connected) device.gatt.disconnect(); }
+function disconnect() {
+  userClosed = true;
+  clearTimeout(retryTimer); retryTimer = null;
+  if (device && device.gatt.connected) device.gatt.disconnect();
+}
 
-async function readStatus() {
-  if (!chStat || busy) return;
-  busy = true;
+// ---------- 読み取り ----------
+async function readPage(k) {
+  await gatt(() => chCmd.writeValue(enc({ c: 'pg', a: k })));
+  const v = await gatt(() => chStat.readValue());
+  try { return JSON.parse(dec(v)); }
+  catch { showErr(`VanMon の値を読めません（${v.byteLength} バイト）。本体のファームを新しくしてください。`); return null; }
+}
+
+async function poll() {
+  if (!chStat || polling) return;
+  polling = true;
   try {
-    const v = await chStat.readValue();
-    const j = JSON.parse(new TextDecoder().decode(v));
-    last = j; render(j);
-  } catch (e) {
-    console.warn('read', e);
-  } finally { busy = false; }
+    if (legacy) {
+      takeLegacy(JSON.parse(dec(await gatt(() => chStat.readValue()))));
+    } else {
+      const h = await readPage(PG.home);
+      if (h) { D.home = h; D.at = Date.now(); }
+      const k = NEED[page];
+      if (k) { const p = await readPage(k); if (p) D[KEY[k]] = p; }
+    }
+    showErr('');
+    render();
+  } catch (e) { console.warn('read', e); }
+  finally { polling = false; }
 }
 
-// ---------- commands ----------
+// 0.6.0 より前のファームの状態の JSON を、新しい並びに直す（出せない値は null）
+function takeLegacy(j) {
+  const b = j.bank, d = j.dcc, s = j.sol, v = j.inv || {}, e = j.env || {};
+  const nb = (j.b || []).filter(Boolean).length;
+  D.home = {
+    v: j.v, demo: j.demo, nb,
+    bank: b ? [b.soc, b.v, b.a, b.w, null, null, b.tmin, b.tmax, b.etak || 0, b.eta || 0, nb, null] : undefined,
+    gen: d || s ? (d ? d.alt_w + d.pv_w : 0) + (s ? s.pv_w : 0) : undefined,
+    inv: [v.st === undefined ? -1 : v.st, v.w >= 0 ? v.w : null, null],   // -1 = 不明（VM_INV_UNKNOWN）
+    dcc: d ? [d.alt_w + d.pv_w, -1, d.chg_a, d.t, d.max_a] : undefined,
+    sol: s ? [s.pv_w, null, null] : undefined, sset: s ? 1 : 0, dset: d ? 1 : 0,
+    env: [e.in_t ?? null, e.in_h ?? null, e.co2 ?? null, e.out_t ?? null, e.out_h ?? null, e.box_t ?? null, null],
+    th: [20, 1000, 1500, 45, 55, 70, 80],
+    rain: j.rain ? [j.rain.soon, j.rain.lvl, ''] : undefined,
+    dev: j.dev || [-1, -1, -1, -1, -1],
+  };
+  D.batt = { b: (j.b || []).map(x => x ? [x.soc, x.v, x.a, null, null, null, null, x.t, null, x.dmv, 0, 0, 0, -1, 0, null, []] : null) };
+  D.chg = { mx: d ? d.max_a : -1 };
+  D.at = Date.now();
+}
+
+// ---------- 命令 ----------
 function onResult(text) {
   let r; try { r = JSON.parse(text); } catch { return; }
   const res = pending.get(r.id);
@@ -265,114 +668,291 @@ function onResult(text) {
 }
 
 async function send(cmd) {
+  if (demo) return { ok: false, msg: 'デモなので送りません' };
   if (!chCmd) { toast('接続していません'); return { ok: false }; }
   const id = cmdId++;
   const p = new Promise(res => {
     pending.set(id, res);
-    setTimeout(() => { if (pending.has(id)) { pending.delete(id); res({ ok: false, msg: '応答がありません（20 秒）' }); } }, 20000);
+    setTimeout(() => { if (pending.has(id)) { pending.delete(id); res({ ok: false, msg: '応答がありません（20 秒）。書けたかは「いま」の値で確かめてください' }); } }, 20000);
   });
-  try {
-    await chCmd.writeValue(new TextEncoder().encode(JSON.stringify({ id, ...cmd })));
-  } catch (e) { pending.delete(id); return { ok: false, msg: '送れませんでした：' + e.message }; }
-  // no notifications (old Bluefy?): poll the result characteristic
-  const poll = setInterval(async () => {
-    if (!pending.has(id) || !chRes) return clearInterval(poll);
-    try { onResult(new TextDecoder().decode(await chRes.readValue())); } catch {}
+  try { await gatt(() => chCmd.writeValue(enc({ id, ...cmd }))); }
+  catch (e) { pending.delete(id); return { ok: false, msg: '送れませんでした：' + e.message }; }
+  const poller = setInterval(async () => {             // 知らせが来ないとき（古い Bluefy）：結果の口を読む
+    if (!pending.has(id) || !chRes) return clearInterval(poller);
+    try { onResult(dec(await gatt(() => chRes.readValue()))); } catch {}
   }, 1500);
-  const r = await p; clearInterval(poll); return r;
+  const r = await p; clearInterval(poller); return r;
 }
 
+// 機器の状態を変える操作は、本体と同じ確認の画面を出してから（CLAUDE.md の決まり）
 async function applyMax() {
+  const now = curMax();
   if (maxSet === null) return;
-  const now = last && last.dcc ? last.dcc.max_a : null;
-  const ok = await confirmDialog('最大充電電流を変更',
-    `走行充電器の最大充電電流を ${now > 0 ? now + ' A から ' : ''}${maxSet} A に変更します。`, '変更する');
-  if (!ok) return;
+  if (now === maxSet) { toast('いまの設定と同じです'); return; }
+  const yes = await confirmDialog(now ? `最大充電電流を ${now} A → ${maxSet} A に変更しますか？` : `最大充電電流を ${maxSet} A に変更しますか？`,
+    `走行充電器の設定 0xE001 に ${maxSet * 100} を書き込み、書き込み後に読み直して確認します。`, '変更する', 'var(--blue)');
+  if (!yes) return;
   toast('書き込んでいます…', 20000);
   const r = await send({ c: 'chg_max', a: maxSet });
   toast((r.ok ? '✓ ' : '✗ ') + (r.msg || (r.ok ? '変更しました' : '変更できませんでした')), 5000);
 }
 
-async function setInverter(on) {
-  const ok = await confirmDialog(on ? 'インバーターを ON' : 'インバーターを OFF',
-    on ? 'インバーターの出力を ON にします。' : 'インバーターの出力を OFF にします。AC 機器の電源が切れます。',
-    on ? 'ON にする' : 'OFF にする', !on);
-  if (!ok) return;
+async function pressInverter() {
+  const st = D.home && D.home.inv ? D.home.inv[0] : -1;
+  const on = st !== 1;                                  // ON なら OFF に、それ以外は ON に（本体の inv_press_cb）
+  const yes = on
+    ? await confirmDialog('インバーターを ON にしますか？', 'AC 出力を開始します。待機中もバッテリーを消費します。', 'ON にする', 'var(--blue)')
+    : await confirmDialog('インバーターを OFF にしますか？', 'AC 出力が止まり、つないでいる機器の電源が切れます。', 'OFF にする', 'var(--orange)');
+  if (!yes) return;
   const r = await send({ c: 'inv', on });
   toast((r.ok ? '✓ ' : '✗ ') + (r.msg || ''), 5000);
 }
 
-// ---------- render ----------
-function render(j) {
-  $('ver').textContent = j.v ? 'v' + j.v : '';
-  $('demo').classList.toggle('hidden', !j.demo);
-  $('updated').textContent = new Date().toLocaleTimeString('ja-JP');
+function curMax() {
+  const c = D.chg, d = D.home && D.home.dcc;
+  return c && c.mx > 0 ? c.mx : d && d[4] > 0 ? d[4] : null;
+}
 
-  const r = j.rain;
-  const rainOn = r && r.soon > 0;
-  $('rain-card').classList.toggle('hidden', !rainOn);
-  if (rainOn) $('rain-text').innerHTML = `<span class="warn">☂ ${r.soon} 分後ごろから${RAIN_LVL[r.lvl] || '雨'}の見込みです</span>`;
+// ---------- 表示（本体の vm_ui_update と同じ計算） ----------
+function render() {
+  txt('ptitle', page === 'chg' && solar ? 'ソーラー' : TITLE[page]);
+  const h = D.home;
+  renderSet();
+  if (!h) return;
+  const [socWarn, co2Warn, co2Alarm, btWarn, btAlarm, dtWarn, dtAlarm] = h.th || [20, 1000, 1500, 45, 55, 70, 80];
+  show('demo', !!h.demo);
+  txt('clock', h.tm ? `${String(h.tm[0]).padStart(2, '0')}:${String(h.tm[1]).padStart(2, '0')}` : '--:--');
+  // ヘッダーの印（本体の chip）
+  const nb = h.nb || 0;
+  txt('c0t', `電池 ${nb}/3`);
+  $('c0').className = nb > 0 ? (nb < 3 ? 'part' : 'ok') : '';
+  $('c1').className = h.dcc ? 'ok' : ''; $('c2').className = h.sol ? 'ok' : ''; $('c3').className = h.inv && h.inv[0] >= 0 ? 'ok' : '';
 
-  const b = j.bank;
-  if (b) {
-    $('soc').textContent = Math.round(b.soc);
-    $('soc-bar').style.width = Math.max(0, Math.min(100, b.soc)) + '%';
-    $('soc-bar').style.background = b.soc < 20 ? 'var(--red)' : b.soc < 40 ? 'var(--yellow)' : 'var(--green)';
-    $('bank-w').textContent = Math.round(b.w);
-    $('bank-v').innerHTML = num(b.v, 2, 'V');
-    $('bank-a').innerHTML = num(b.a, 1, 'A');
-    $('bank-t').innerHTML = `${b.tmin}〜${b.tmax}<small>℃</small>`;
-    $('eta-k').textContent = b.etak === 1 ? '満充電まで' : b.etak === 2 ? '空になるまで' : '残り';
-    $('eta').innerHTML = b.etak ? num(b.eta, 1, '時間') : '--';
-    const st = b.a > 0.3 ? ['充電中', 'ok'] : b.a < -0.3 ? ['放電中', 'warn'] : ['待機', ''];
-    $('bank-badge').textContent = st[0]; $('bank-badge').className = 'badge ' + st[1];
+  const bk = h.bank;   // [soc,v,a,w,残量,容量,tmin,tmax,etak,eta,n,電圧差]
+  const bv = !!bk;
+  const socCls = !bv ? 'dimv' : bk[0] < socWarn ? 'alarmc' : bk[0] < 40 ? 'warnc' : '';
+  const inv = h.inv || [-1, null, null], d = h.dcc, s = h.sol, e = h.env || [];
+  const cabOk = ok(e[0]), outOk = ok(e[3]), boxOk = ok(e[5]);
+  const co2lv = !cabOk || !ok(e[2]) ? -1 : e[2] >= co2Alarm ? 2 : e[2] >= co2Warn ? 1 : 0;
+
+  // 帯：CO2（本体と同じく高いときだけ。30 分止められる）と、30 分以内の雨
+  const co2b = co2lv === 2 && Date.now() > co2MuteUntil;
+  show('co2-banner', co2b);
+  if (co2b) txt('co2-banner-s', `CO2 ${e[2]} ppm`);
+  const rn = h.rain;
+  const rb = !!rn && rn[0] > 0 && rn[0] <= 30 && rainClosed !== (rn[2] || 'x');   // 閉じたら、降り始めの時刻が変わるまで出さない
+  show('rain-banner', rb);
+  if (rb) { txt('rain-t', rn[2] ? `${rn[2]}ごろから雨が降りそうです` : 'まもなく雨が降りそうです'); txt('rain-s', `${rn[0]}分後・${RAIN_TXT[rn[1]] || ''}`); }
+
+  // ---- ホーム ----
+  tile('h-soc-v', bv && bk[0] >= 0, f(bk && bk[0]), socCls);
+  tile('h-gen-v', ok(h.gen), String(h.gen));
+  tile('h-load-v', ok(h.load), f(h.load));
+  if (bv) {
+    txt('h-remain-t', ok(bk[4]) ? `合計残量 ${f(bk[4])} / ${f(bk[5])} Ah` : '合計残量 --');
+    txt('h-eta', fmtEta(bk[8], bk[9] || 0));
+  } else { txt('h-remain-t', '合計残量 --（電池に未接続）'); txt('h-eta', ''); }
+  const bar = $('h-bar');
+  bar.style.width = (bv ? Math.max(0, Math.min(100, Math.round(bk[0]))) : 0) + '%';
+  bar.style.background = !bv ? 'var(--dim)' : bk[0] < socWarn ? 'var(--alarm)' : bk[0] < 40 ? 'var(--warn)' : 'var(--ok)';
+  const invOn = inv[0] === 1;
+  $('h-inv-sw').classList.toggle('on', invOn);
+  $('h-inv-icon').classList.toggle('on', invOn);
+  txt('h-inv-st', invOn ? 'ON' : inv[0] === 0 ? 'OFF' : '不明');
+  tile('h-inv-w', ok(inv[1]), f(inv[1]));
+  txt('h-inv-t', ok(inv[2]) ? `本体 ${f(inv[2])}℃` : '本体 --');
+  tile('h-dcc-w', !!d, d ? String(d[0]) : '');
+  if (d) {
+    txt('h-dcc-st', d[1] >= 0 ? (DCC_STATE[d[1]] || '不明') : '通信中');
+    txt('h-dcc-sub', `${f(d[2], 1)} A ・ 本体 `);
+    txt('h-dcc-temp', `${d[3]}℃`, tempCls(d[3], dtWarn, dtAlarm, false));
+  } else { txt('h-dcc-st', '未接続'); txt('h-dcc-sub', '--'); txt('h-dcc-temp', ''); }
+  tile('h-sol-w', !!s, s ? String(s[0]) : '');
+  if (s) { txt('h-sol-st', s[0] > 1 ? '発電中' : '停止'); txt('h-sol-sub', ok(s[1]) ? `${f(s[1], 1)} V ・ 充電 ${f(s[2], 1)} A` : '--'); }
+  else { txt('h-sol-st', h.sset ? '接続待ち' : '未登録'); txt('h-sol-sub', h.sset ? '--' : '設定 → 機器'); }
+  tile('h-cab-t', cabOk, f(e[0], 1)); tile('h-cab-h', cabOk, String(e[1]));
+  tile('h-out-t', outOk, f(e[3], 1), outOk && e[3] < 0 ? 'coldc' : ''); tile('h-out-h', outOk, String(e[4]));
+  txt('h-co2-l', co2lv >= 0 ? ['良好', 'やや高い', '換気'][co2lv] : '');
+  tile('h-co2-v', co2lv >= 0, String(e[2]), ['', 'warnc', 'alarmc'][co2lv] || '');
+  $('h-co2').classList.toggle('alarm', co2lv === 2);
+
+  // ---- 電池 ----
+  tile('b-soc', bv && bk[0] >= 0, f(bk && bk[0]), socCls);
+  tile('b-cur', bv, f(bk && bk[2], 1)); tile('b-pow', bv, f(bk && bk[3])); tile('b-volt', bv, f(bk && bk[1], 2));
+  const bs = (D.batt && D.batt.b) || [null, null, null];
+  let protN = 0;
+  $('b-rows').innerHTML = [0, 1, 2].map(i => {
+    const x = bs[i], sel = i === btSel ? ' sel' : '';
+    if (!x) return `<tr class="row${sel}" data-i="${i}"><td>${i + 1}</td><td class="dimv" colspan="7" style="text-align:left;font-size:14px;font-weight:400">未接続</td></tr>`;
+    if (x[11] || x[12]) protN++;
+    const ratio = bv && Math.abs(bk[2]) > 0.3 ? f(x[2] / bk[2] * 100) + '%' : '-';
+    return `<tr class="row${sel}" data-i="${i}"><td>${i + 1}</td><td>${x[0]}%</td><td>${f(x[1], 2)}</td><td>${f(x[2], 1)}</td>` +
+      `<td>${ratio}</td><td class="${ok(x[7]) ? tempCls(x[7], btWarn, btAlarm, true) : ''}">${f(x[7])}</td>` +
+      `<td class="${ok(x[8]) ? tempCls(x[8], btWarn, btAlarm, true) : ''}">${f(x[8])}</td><td>${x[9] >= 0 ? x[9] + 'mV' : '-'}</td></tr>`;
+  }).join('');
+  txt('b-note', bv ? `保護・警告：${protN ? 'あり（詳細を確認）' : 'なし'} ／ ${bk[10]}台並列。SOC は残量の合計 ÷ 容量の合計。` +
+    (ok(bk[11]) ? `電圧差 ${bk[11]} mV` : '') : '電池に接続していません。');
+  const x = bs[btSel];
+  if (!x) {
+    txt('b-dt', `電池 ${btSel + 1} の詳細：未接続`); txt('b-cells', '');
+    txt('b-info', '行をタッチすると、その電池のセル電圧と保護の状態を表示します。');
   } else {
-    $('bank-badge').textContent = '値なし'; $('bank-badge').className = 'badge';
+    txt('b-dt', `電池 ${btSel + 1} の詳細（行をタッチで切り替え）`);
+    const cells = x[16] || [];
+    txt('b-cells', (cells.length ? cells.map(c => c.toFixed(3)).join('   ') : '-') + '  V');
+    if (x[3] === null) txt('b-info', '詳しい値は本体のファームを新しくすると出ます。');
+    else txt('b-info', `状態 ${LT_STATE[x[13]] || '不明'} ・ 保護 ${protText(x[11]) || 'なし'}${x[14] ? '（放電停止）' : ''} ・ 故障 ${x[12] ? 'あり' : 'なし'} ・ ` +
+      `バランサー ${x[10] ? '作動中' : '停止'} ・ サイクル ${x[6]} ・ SOH ${x[3]}% ・ 残量 ${f(x[4], 1)} / ${f(x[5])} Ah` +
+      (ok(x[15]) ? ` ・ 累計放電 ${f(x[15])} Ah` : ''));
   }
-  $('batts').innerHTML = (j.b || []).map((x, i) => x ? `<tr><td>${i + 1}</td><td>${x.soc}%</td><td>${x.v.toFixed(2)}</td>` +
-      `<td>${x.a.toFixed(1)}</td><td>${x.t}℃</td><td class="${x.dmv > 50 ? 'warn' : ''}">${x.dmv >= 0 ? x.dmv + 'mV' : '--'}</td></tr>`
-    : `<tr><td>${i + 1}</td><td colspan="5" style="text-align:left;color:var(--dim)">値なし</td></tr>`).join('');
 
-  const d = j.dcc, s = j.sol;
-  $('dcc-badge').textContent = d ? '通信中' : '値なし'; $('dcc-badge').className = 'badge ' + (d ? 'ok' : '');
-  $('alt-w').innerHTML = d ? num(d.alt_w, 0, 'W') : '--';
-  $('dpv-w').innerHTML = d ? num(d.pv_w, 0, 'W') : '--';
-  $('spv-w').innerHTML = s ? num(s.pv_w, 0, 'W') : '--';
-  $('chg-a').innerHTML = d ? num(d.chg_a, 1, 'A') : '--';
-  $('dcc-t').innerHTML = d ? num(d.t, 0, '℃') : '--';
-  $('wh').innerHTML = (d || s) ? num((d ? d.wh : 0) + (s ? s.wh : 0), 0, 'Wh') : '--';
-  const maxNow = d && d.max_a > 0 ? d.max_a : null;
-  $('max-now').textContent = maxNow ? maxNow + ' A' : '不明';
-  if (maxSet === null && maxNow) maxSet = maxNow;
-  $('max-set').textContent = maxSet ? maxSet + ' A' : '--';
+  // ---- 充電器 ----
+  show('chg-dcc', !solar); show('chg-sol', solar);
+  $('seg-dcc').classList.toggle('on', !solar); $('seg-sol').classList.toggle('on', solar);
+  const c = D.chg || {}, dd = c.d, ss = c.s;   // dd = [電池V,充電A,本体℃,オルタV,A,W,ソーラーV,A,W,今日Ah,Wh,最大W,状態,警告1,警告2]
+  tile('d-cur', !!dd, dd ? f(dd[1], 1) : '');
+  tile('d-out', !!dd, dd ? f(dd[0] * dd[1]) : '');
+  tile('d-temp', !!dd, dd ? String(dd[2]) : '', dd ? tempCls(dd[2], dtWarn, dtAlarm, false) : '');
+  tile('d-state', !!dd, dd ? (DCC_STATE[dd[12]] || '不明') : '', 'state');
+  if (dd) {
+    const out = dd[0] * dd[1], inp = dd[5] + dd[8];
+    txt('d-in', `${f(dd[3], 1)} V   ${f(dd[4], 1)} A   ${dd[5]} W`);
+    txt('d-pv', `${f(dd[6], 1)} V   ${f(dd[7], 2)} A   ${dd[8]} W`);
+    txt('d-eff', inp > 20 ? `${f(out)} W / ${f(out / inp * 100)}%` : `${f(out)} W / -`);
+    txt('d-today', `${dd[9]} Ah   ${dd[10]} Wh   最大 ${dd[11]} W`);
+    const al = dccAlarmText(dd[13], dd[14]);
+    txt('d-alarm', al ? '警告：' + al : ''); show('d-alarm', !!al);
+  } else {
+    ['d-in', 'd-pv', 'd-eff', 'd-today'].forEach(id => txt(id, '--'));
+    txt('d-alarm', d ? '' : '未接続'); show('d-alarm', !d);
+  }
+  const mx = curMax();
+  txt('d-max-now', mx ? `現在 ${mx} A` : '現在 --（未読み取り）');
+  if (maxSet === null && mx) maxSet = mx;
+  txt('max-set', maxSet ? String(maxSet) : '--');
   const canMax = !!d && maxSet !== null;
   ['max-minus', 'max-plus', 'max-apply'].forEach(id => $(id).disabled = !canMax);
+  tile('s-pow', !!ss, ss ? String(ss[4]) : '');
+  tile('s-cur', !!ss, ss ? f(ss[3], 2) : '');
+  tile('s-volt', !!ss, ss ? f(ss[2], 1) : '');
+  tile('s-state', !!ss, ss ? (ss[4] > 1 ? '発電中' : '停止') : '', 'state');
+  if (ss) { txt('s-chg', `${f(ss[0], 1)} V   ${f(ss[1], 1)} A   ${f(ss[0] * ss[1])} W`); txt('s-today', `${ss[5]} Ah   ${ss[6]} Wh   最大 ${ss[7]} W`); }
+  else { txt('s-chg', h.sset ? '--（接続待ち）' : '未登録（設定 → 機器 → ソーラー）'); txt('s-today', '--'); }
 
-  const v = j.inv || {};
-  const invTxt = v.st === 1 ? ['ON', 'ok'] : v.st === 0 ? ['OFF', 'warn'] : ['不明', ''];
-  $('inv-badge').textContent = invTxt[0]; $('inv-badge').className = 'badge ' + invTxt[1];
-  $('inv-w').innerHTML = v.w >= 0 ? num(v.w, 0, 'W') : '--';
+  // ---- インバーター ----
+  $('i-btn').classList.toggle('on', invOn);
+  txt('i-lbl', invOn ? 'ON' : inv[0] === 0 ? 'OFF' : '不明');
+  txt('i-hint', invOn ? 'タップで OFF' : 'タップで ON');
+  tile('i-load', ok(inv[1]), f(inv[1]));
+  tile('i-dc', ok(inv[1]), ok(inv[1]) ? f(inv[1] / 0.9) : '');     // 効率 90% とみた計算（本体と同じ。未検証）
+  tile('i-volt', bv, f(bk && bk[1], 2));
+  tile('i-temp', ok(inv[2]), f(inv[2]));
+  txt('i-link', inv[0] >= 0 ? '接続中' : '未接続 ・ RJ11 の通信を調査中');
 
-  const e = j.env || {};
-  $('in-t').innerHTML = e.in_t !== undefined ? `${e.in_t.toFixed(1)}<small>℃ ${e.in_h}%</small>` : '--';
-  $('out-t').innerHTML = e.out_t !== undefined ? `${e.out_t.toFixed(1)}<small>℃ ${e.out_h}%</small>` : '--';
-  $('co2').innerHTML = e.co2 > 0 ? `<span class="${e.co2 >= 1500 ? 'err' : e.co2 >= 1000 ? 'warn' : ''}">${e.co2}</span><small>ppm</small>` : '--';
-  $('box-t').innerHTML = e.box_t !== undefined ? num(e.box_t, 1, '℃') : '--';
+  // ---- 車内 ----
+  document.querySelectorAll('#pg-room .seg button').forEach(b => b.classList.toggle('on', +b.dataset.rt === roomTab));
+  [0, 1, 2].forEach(i => show('rt' + i, i === roomTab));
+  tile('r-co2', co2lv >= 0, String(e[2]), co2lv >= 0 ? ['', 'warnc', 'alarmc'][co2lv] : '');
+  tile('r-cab', cabOk, f(e[0], 1)); tile('r-out', outOk, f(e[3], 1), outOk && e[3] < 0 ? 'coldc' : ''); tile('r-box', boxOk, f(e[5], 1));
+  txt('r-co2l', co2lv >= 0 ? ['良好', 'やや高い ・ 換気を考える', '高い ・ 換気してください'][co2lv] : '--', co2lv >= 0 ? ['rv', 'rv warnc', 'rv alarmc'][co2lv] : 'rv');
+  txt('r-hum', `車内 ${cabOk ? e[1] + '%' : '--'} ・ 車外 ${outOk ? e[4] + '%' : '--'} ・ 電装ボックス ${boxOk && ok(e[6]) ? e[6] + '%' : '--'}`);
+  renderDew(e, cabOk, outOk);
+  if (d && boxOk) { const df = d[3] - e[5]; txt('r-diff', `本体 ${d[3]}℃ ・ 電装ボックスとの差 ${df >= 0 ? '+' : ''}${df.toFixed(0)}℃`); }
+  else txt('r-diff', d ? `本体 ${d[3]}℃` : '--');
+  if (!bv) txt('r-chgt', '--', 'rv');
+  else if (bk[6] < 0) txt('r-chgt', `できない温度 ・ 最低 ${bk[6]}℃`, 'rv alarmc');
+  else if (bk[7] >= 50) txt('r-chgt', `できない温度 ・ 最高 ${bk[7]}℃`, 'rv alarmc');
+  else txt('r-chgt', `できる温度 ・ ${bk[6]}〜${bk[7]}℃`, 'rv');
+}
 
-  $('devs').innerHTML = (j.dev || []).map((st, i) => {
+// 結露（本体の condensation_update）。外の気温は車外の温湿度計、無ければ天気のいまの気温
+function renderDew(e, cabOk, outOk) {
+  const r = D.room || {}, wx = r.wx;
+  const tout = outOk ? e[3] : wx ? wx[0] : null;
+  if (!cabOk || tout === null) { txt('r-dew', cabOk ? '--  外の気温が分かりません' : '--', 'rv'); return; }
+  const dp = dewPoint(e[0], e[1]);
+  const margin = glassTemp(e[0], tout) - dp;
+  const now = margin <= 0 ? '結露しています' : margin < 2 ? '結露しそう' : 'いまは大丈夫';
+  let lvl = margin <= 0 ? 2 : margin < 2 ? 1 : 0, night = '';
+  if (wx && wx[3] && ok(r.hr) && r.hr >= 0) {            // 今日読んだ予報のときだけ今夜の最低気温を使う
+    const tmin = r.hr >= 12 ? wx[2] : wx[1];
+    if (tmin < tout && glassTemp(e[0], tmin) - dp <= 0) { night = ` ・ 今夜 ${tmin.toFixed(0)}℃ で結露しそう`; if (lvl === 0) lvl = 1; }
+  }
+  txt('r-dew', `露点 ${dp.toFixed(0)}℃ ・ ${now}${night}`, ['rv', 'rv warnc', 'rv alarmc'][lvl]);
+}
+
+function renderSet() {
+  const h = D.home, r = D.room;
+  txt('ver', h && h.v ? h.v : '--');
+  txt('updated', D.at ? new Date(D.at).toLocaleTimeString('ja-JP') : '--');
+  const states = h && h.dev ? h.dev : [-1, -1, -1, -1, -1];
+  $('devs').innerHTML = DEV_NAMES.map((n, i) => {
+    const dv = r && r.dev ? r.dev[i] : null;            // [登録, 状態, 電波, 名前]
+    const st = states[i];
     const t = st < 0 ? '未登録' : (DEV_STATE[st] || '?');
-    const c = st === 3 ? 'ok' : st === 4 ? 'err' : st > 0 ? 'warn' : '';
-    return `<tr><td>${DEV_NAMES[i]}</td><td class="${c}">${t}</td></tr>`;
+    const cls = st === 3 ? 'okc' : st === 4 ? 'alarmc' : st > 0 ? 'warnc' : 'dimv';
+    const sub = dv && dv[0] && dv[3] ? `<br><span class="note">${esc(dv[3])}${st === 3 && dv[2] ? ` ・ ${dv[2]} dBm` : ''}</span>` : '';
+    return `<tr><td>${n}${sub}</td><td class="${cls}">${t}</td></tr>`;
   }).join('');
 }
 
+// ---------- デモ（本体のデモに近い値。Bluetooth が無いブラウザで画面だけ見るため） ----------
+function demoData(t) {
+  const w = Math.sin(t / 7) * 3, now = new Date();
+  return {
+    home: { v: '0.6.0', demo: 1, tm: [now.getHours(), now.getMinutes()], nb: 3,
+      bank: [64, 13.23, +(1.4 + w / 10).toFixed(1), 19 + Math.round(w), 611, 960, 18, 23, 1, 8.2, 3, 10],
+      gen: 736 + Math.round(w * 3), load: 113 + Math.round(w),
+      inv: [1, 61, 37], dcc: [606, 8, 41.5, 49, 40], sol: [130, 38.5, 9.2], sset: 1, dset: 1,
+      env: [21.4, 45, 866, 8.4, 71, 26.5, 40], th: [20, 1000, 1500, 45, 55, 70, 80], dev: [3, 3, 3, 3, 3], rain: [20, 3, '14:50'] },
+    batt: { b: [[65, 13.23, 0.5, 100, 207.1, 320, 120, 18, 20, 4, 0, 0, 0, 1, 0, 38400, [3.307, 3.310, 3.308, 3.311]],
+                [66, 13.23, 0.5, 100, 211.0, 320, 98, 19, 21, 4, 0, 0, 0, 1, 0, 30210, [3.309, 3.306, 3.310, 3.309]],
+                [66, 13.24, 0.5, 99, 212.9, 320, 101, 21, 23, 3, 0, 0, 0, 1, 0, 31055, [3.310, 3.311, 3.309, 3.310]]] },
+    chg: { mx: 40, d: [13.6, 41.5, 49, 14.1, 41.9, 591, 18.2, 0.80, 15, 37, 512, 612, 8, 0, 0], s: [13.6, 9.2, 38.5, 3.38, 130, 9, 118, 214] },
+    room: { wx: [8.0, 2.0, 1.0, 1], hr: now.getHours(), lights: -1,
+      dev: [[1, 3, -62, 'LT-12V-320Ah-1'], [1, 3, -66, 'LT-12V-320Ah-2'], [1, 3, -70, 'LT-12V-320Ah-3'], [1, 3, -58, 'BT-TH-DCC50S'], [1, 3, -75, 'BT-TH-ROVER']] },
+  };
+}
+function startDemo() {
+  demo = true; legacy = false;
+  let t = 0;
+  const tick = () => { const x = demoData(t++); D.home = x.home; D.batt = x.batt; D.chg = x.chg; D.room = x.room; D.at = Date.now(); render(); };
+  tick(); clearInterval(demoTimer); demoTimer = setInterval(tick, 2000);
+  setLink('デモ', 'warn'); txt('btn-demo', 'デモをやめる');
+  go('home');
+}
+function stopDemo() {
+  if (!demo) return;
+  demo = false; clearInterval(demoTimer); demoTimer = null;
+  D.home = D.batt = D.chg = D.room = null; D.at = 0; maxSet = null;
+  setLink('未接続'); txt('btn-demo', 'デモを見る');
+  render();
+}
+
+// ---------- 操作 ----------
+document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.pg));
+document.querySelectorAll('[data-go]').forEach(el => el.onclick = () => go(el.dataset.go));
+$('h-inv').onclick = pressInverter;
+$('i-btn').onclick = pressInverter;
+$('seg-dcc').onclick = () => { solar = false; render(); };
+$('seg-sol').onclick = () => { solar = true; render(); };
+$('b-rows').onclick = ev => { const tr = ev.target.closest('tr[data-i]'); if (tr) { btSel = +tr.dataset.i; render(); } };
+document.querySelectorAll('#pg-room .seg button').forEach(b => b.onclick = () => { roomTab = +b.dataset.rt; render(); });
+document.addEventListener('click', ev => {
+  if (ev.target.closest('.nolight')) toast('照明のリレーはまだ取り付けていません');
+  else if (ev.target.closest('.noir')) toast('SwitchBot との連携はまだ作っていません');
+});
+$('rain-close').onclick = () => { const rn = D.home && D.home.rain; rainClosed = rn ? (rn[2] || 'x') : null; render(); };
+$('co2-mute').onclick = () => { co2MuteUntil = Date.now() + 30 * 60 * 1000; render(); toast('CO2 の警告を 30分止めました'); };
+$('max-minus').onclick = () => { if (maxSet !== null) { maxSet = Math.max(10, maxSet - 1); txt('max-set', String(maxSet)); } };
+$('max-plus').onclick = () => { if (maxSet !== null) { maxSet = Math.min(50, maxSet + 1); txt('max-set', String(maxSet)); } };
+$('max-apply').onclick = applyMax;
 $('btn-connect').onclick = connect;
 $('btn-disconnect').onclick = disconnect;
-$('max-minus').onclick = () => { if (maxSet !== null) { maxSet = Math.max(10, maxSet - 5); $('max-set').textContent = maxSet + ' A'; } };
-$('max-plus').onclick = () => { if (maxSet !== null) { maxSet = Math.min(50, maxSet + 5); $('max-set').textContent = maxSet + ' A'; } };
-$('max-apply').onclick = applyMax;
-$('inv-on').onclick = () => setInverter(true);
-$('inv-off').onclick = () => setInverter(false);
+$('btn-demo').onclick = () => demo ? stopDemo() : startDemo();
+$('lights').innerHTML = LIGHTS.map(n => `<div class="card lcard tap nolight">${BULB}<div class="n">${n}</div><div class="s">未導入</div></div>`).join('');
+// 最初は「設定」（接続）から。?demo を付けて開くとデモ
+if (/[?&]demo\b/.test(location.search)) startDemo(); else go('set');
 </script>
 </body>
 </html>
