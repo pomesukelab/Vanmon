@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0e1013">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -26,6 +26,8 @@
   }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body { margin:0; background:var(--bg); color:var(--text); }
+  /* 拡大させない：ダブルタップの拡大を止める（指 2 本の拡大は下の gesturestart で止める） */
+  html, body, button, .tap, .tap0 { touch-action:manipulation; }
   body { font:15px/1.35 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; min-height:100vh;
          -webkit-text-size-adjust:100%; }
   .num { font-variant-numeric:tabular-nums; font-feature-settings:"tnum"; }
@@ -1288,6 +1290,16 @@ document.addEventListener('pointerdown', ev => {
   if (!navigator.wakeLock || lockFailed) startWakeVideo(); else wakeApply();
 }, { capture: true, passive: true });
 document.addEventListener('visibilitychange', onVisible);
+// 拡大させない：iPhone は viewport の user-scalable=no を無視することがあるので、指 2 本の拡大とダブルタップも止める
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, ev => ev.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', ev => { if (ev.touches.length > 1) ev.preventDefault(); }, { passive: false });
+let lastTouchEnd = 0;
+document.addEventListener('touchend', ev => {           // 0.3 秒以内の 2 回目のタップは拡大にしない（ボタンの click は別に届く）
+  const now = Date.now();
+  if (now - lastTouchEnd < 300 && !ev.target.closest('button, .tap, .tap0, [data-go], [data-st]')) ev.preventDefault();
+  lastTouchEnd = now;
+}, { passive: false });
+document.addEventListener('dblclick', ev => ev.preventDefault(), { passive: false });
 $('btn-disconnect').onclick = disconnect;
 $('btn-demo').onclick = () => demo ? stopDemo() : startDemo();
 $('lights').innerHTML = LIGHTS.map(n => `<div class="card lcard tap nolight">${BULB}<div class="n">${n}</div><div class="s">未導入</div></div>`).join('');
