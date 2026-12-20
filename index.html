@@ -491,7 +491,7 @@ const WAKE_MP4 = 'data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1w
 let optAuto = localStorage.getItem('vm_auto') !== '0';  // 開いたら自動で接続（既定は入）
 let optWake = localStorage.getItem('vm_wake') !== '0';  // 画面を暗くしない（既定は入）
 let wakeLock = null, wakeMode = '', lockFailed = false; // wakeMode: lock / video / needtap / ''
-let autoTried = false;
+let connGen = 0;                                        // 接続の試みの番号（手で「接続」を押すと前の試みを無効にする）
 // 本体の文（components/vanmon_proto/vanmon_proto.c）
 const DCC_STATE = { 0: '停止', 1: '起動', 2: 'MPPT', 3: '均等充電', 4: 'ブースト', 5: 'フロート', 6: '電流制限', 8: 'オルタ直結' };
 const LT_STATE = { 0: '放電', 1: '充電', 4: '充電禁止' };
@@ -588,13 +588,19 @@ function go(p) {
 async function connect() {
   showErr('');
   if (!navigator.bluetooth) { showErr('このブラウザは Web Bluetooth に対応していません。Bluefy で開いてください。'); return; }
-  if (opening) return;
   stopDemo();
   try {
-    if (!device) {
-      device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }], optionalServices: [SVC] });
+    if (!device || !device.gatt.connected) {
+      // 自動の試みや、前に覚えた相手（アプリを立ち上げ直すと古くなっていることがある）を捨てて、選ぶ画面から始める。
+      // requestDevice は押した直後に呼ぶ必要があるので、ここでは待たない
+      connGen++; opening = false;
+      clearTimeout(retryTimer); retryTimer = null; retryN = 0;
+      const old = device; device = null;
+      if (old) { try { old.gatt.disconnect(); } catch {} }
+      const d = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }], optionalServices: [SVC] });
+      device = d;
       device.addEventListener('gattserverdisconnected', onDisconnected);
-    }
+    } else return;
     userClosed = false;
     clearTimeout(retryTimer); retryTimer = null; retryN = 0;
     await openGatt(true);
@@ -607,29 +613,34 @@ async function connect() {
 }
 
 async function openGatt(manual) {
+  const gen = ++connGen;
   opening = true;
-  try { await openGattBody(manual); } finally { opening = false; }
+  try { await openGattBody(manual, gen); } finally { if (gen === connGen) opening = false; }
 }
+// 手で「接続」を押して無効になった試みは、ここで止める（取り消しの印 aborted を付けて投げる）
+function checkGen(gen) { if (gen !== connGen) { const e = new Error('取り消し'); e.aborted = true; throw e; } }
 
 async function getChars() {
-  let server = device.gatt;
-  if (!device.gatt.connected) {
+  const dev = device;                                   // 待っている間に「接続」で相手が替わっても、この相手だけを扱う
+  let server = dev.gatt;
+  if (!dev.gatt.connected) {
     let tm;
     try {
-      server = await Promise.race([device.gatt.connect(),
+      server = await Promise.race([dev.gatt.connect(),
         new Promise((_, rej) => { tm = setTimeout(() => rej(new Error('VanMon が見つかりません（近くにありますか）')), CONNECT_TIMEOUT_MS); })]);
-    } catch (e) { try { device.gatt.disconnect(); } catch {} throw e; }   // 待っている接続を取り消す
+    } catch (e) { try { dev.gatt.disconnect(); } catch {} throw e; }      // 待っている接続を取り消す
     finally { clearTimeout(tm); }
   }
   const svc = await server.getPrimaryService(SVC);
-  chStat = await svc.getCharacteristic(STAT);
-  chCmd = await svc.getCharacteristic(CMD);
-  chRes = await svc.getCharacteristic(RES);
+  const cs = await svc.getCharacteristic(STAT), cc = await svc.getCharacteristic(CMD), cr = await svc.getCharacteristic(RES);
+  if (dev !== device) { const e = new Error('取り消し'); e.aborted = true; throw e; }   // 相手が替わった古い試み
+  chStat = cs; chCmd = cc; chRes = cr;
 }
 
-async function openGattBody(manual) {
+async function openGattBody(manual, gen) {
   setLink('接続中…', 'warn');
   await getChars();
+  checkGen(gen);
   // 最初の暗号化した読み取り（新しい iPhone なら 6 桁を聞かれる）。失敗したら 1 回だけ特性を取り直して読み直す
   // （本体を新しくした直後に iPhone が覚えていた GATT が古いと失敗することがある。未検証）。それでも失敗したら切る：
   // 手で押した接続（または一度も読めていない相手）なら、登録が無いか消えたとみて自動の再接続をしない
@@ -638,11 +649,13 @@ async function openGattBody(manual) {
   catch (e) {
     try { await new Promise(r => setTimeout(r, 1500)); await getChars(); v0 = await gatt(() => chStat.readValue()); }
     catch (e2) {
+      checkGen(gen);
       if (manual || !everRead) userClosed = true;
       try { device.gatt.disconnect(); } catch {}
       throw e2;
     }
   }
+  checkGen(gen);
   everRead = true; retryN = 0;
   clearTimeout(retryTimer); retryTimer = null;
   showErr('');
@@ -666,7 +679,8 @@ async function openGattBody(manual) {
   go(page === 'set' ? 'home' : page);
 }
 
-function onDisconnected() {
+function onDisconnected(ev) {
+  if (ev && ev.target && ev.target !== device) return;   // 捨てた前の相手の切断は無視する
   clearInterval(pollTimer); pollTimer = null;
   chStat = chCmd = chRes = null;
   // 送った直後に切れると、本体が書いた後のこともある：結果が分からないと伝える
@@ -690,7 +704,7 @@ function scheduleRetry() {
     if (userClosed || !device || device.gatt.connected || demo) return;
     if (document.hidden) return;                        // 見えていない間は試さない（戻ったら visibilitychange で試す）
     setLink('再接続中…', 'warn');
-    openGatt(false).catch(() => { setLink('切断', 'err'); if (!userClosed) scheduleRetry(); });
+    openGatt(false).catch(e => { if (e && e.aborted) return; setLink('切断', 'err'); if (!userClosed) scheduleRetry(); });
   }, ms);
 }
 
@@ -706,7 +720,6 @@ async function autoConnect() {
   const id = localStorage.getItem('vm_dev');
   const d = list.find(x => x.id === id) || (list.length === 1 ? list[0] : null);
   if (!d) return;
-  autoTried = true;
   device = d;
   device.addEventListener('gattserverdisconnected', onDisconnected);
   userClosed = false; retryN = 0;
@@ -714,9 +727,10 @@ async function autoConnect() {
   setLink('自動で接続中…', 'warn');
   try { await openGatt(false); }
   catch (e) {
+    if (e && e.aborted) return;                         // 手で「接続」を押した
     setLink('未接続');
     if (!userClosed) scheduleRetry();                   // 近くにいないだけなら、間をおいて試し続ける
-    else showErr('自動で接続できませんでした。「接続」を押してください（初めての iPhone なら、VanMon で「新しい iPhone を登録する」を押してから）。');
+    else showErr('自動で接続できませんでした（' + (e && e.message ? e.message : e) + '）。「接続」を押してください（初めての iPhone なら、VanMon で「新しい iPhone を登録する」を押してから）。');
   }
   renderOpts();
 }
@@ -730,7 +744,7 @@ function onVisible() {
   if (!device.gatt.connected && !userClosed) {
     clearTimeout(retryTimer); retryTimer = null; retryN = 0;
     setLink('再接続中…', 'warn');
-    openGatt(false).catch(() => { setLink('切断', 'err'); if (!userClosed) scheduleRetry(); });
+    openGatt(false).catch(e => { if (e && e.aborted) return; setLink('切断', 'err'); if (!userClosed) scheduleRetry(); });
   }
 }
 
