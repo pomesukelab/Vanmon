@@ -10,7 +10,9 @@
 <!--
   VanMon のウェブアプリ（iPhone の Bluefy などの Web Bluetooth で本体とつなぐ）。0.6.0 から本体と同じ画面にした。
   本体のファーム：main/ble_app.c（GATT）、main/phone_json.c（ページの JSON の並び）。
-  ページの読み方：命令の口に {"c":"pg","a":k} を書いてから状態の口を読む（k = 1 ホーム、2 電池、3 充電器、4 車内と機器）。
+  ページの読み方：命令の口に {"c":"pg","a":k} を書いてから状態の口を読む（k = 1 ホーム、2 電池、3 充電器、4 車内と機器、
+  5 ラジオ、6〜8 ラジオの局の一覧）。ラジオの命令は {"c":"radio","a":局}（-1 で止める）と {"c":"rvol","a":0..100}（0.6.3 から）。
+  0.6.3 より前のファームはページ 5〜8 の切り替えを断り、ラジオの命令に「不明な命令です」と返すので、「ファームの更新が要ります」と出す。
   0.6.0 より前のファームはページを知らないので、前からの状態の JSON（k = 0）だけで出せる所を出す。
   色は本体の vm_ui_priv.h の C_* と同じ。URL の後ろに ?demo を付けると、本体のデモの値で画面だけ見られる。
 -->
@@ -46,7 +48,7 @@
 
   /* ---- ナビ（縦の画面は下、横の画面は左。本体と同じ並び） ---- */
   #nav { position:fixed; left:0; right:0; bottom:0; z-index:30; background:var(--nav); border-top:1px solid var(--line);
-         display:grid; grid-template-columns:repeat(6, 1fr); padding:4px 4px calc(var(--sab) + 4px); }
+         display:grid; grid-template-columns:repeat(7, 1fr); padding:4px 4px calc(var(--sab) + 4px); }
   #nav button { background:transparent; color:var(--muted); display:flex; flex-direction:column; align-items:center; gap:2px;
                 font-size:11px; padding:5px 0 4px; border-radius:10px; }
   #nav button svg { width:24px; height:24px; fill:currentColor; }
@@ -146,6 +148,28 @@
   .acrow .rk { color:var(--muted); width:56px; font-size:14px; }
   .acrow > button { background:var(--btn); border-radius:8px; padding:9px 0; flex:1; font-size:14px; min-width:54px; }
 
+  /* ラジオ（本体の vm_radio.c と同じ形：いまの局・音量・局の一覧） */
+  .rnow { display:flex; align-items:center; gap:12px; }
+  .rnow .rt { flex:1; min-width:0; }
+  .rname { font-size:20px; font-weight:700; }
+  .rst { font-size:15px; color:var(--text2); margin-top:2px; }
+  .rtitle { font-size:15px; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:20px; }
+  .rpp { width:64px; height:64px; border-radius:50%; background:var(--blue); flex:none; display:flex; align-items:center; justify-content:center; }
+  .rpp svg { width:34px; height:34px; fill:#fff; }
+  .rpp.on { background:var(--alarm); }
+  .rbuf { display:flex; align-items:center; gap:10px; font-size:13.5px; color:var(--text2); margin-top:10px; }
+  .rbuf .bar { flex:1; margin-top:0; }
+  .rvol { display:flex; align-items:center; gap:8px; margin:10px 0; }
+  .rvol .k { flex:1; font-size:15px; color:var(--text2); }
+  .rvol button { background:var(--btn); width:58px; height:44px; border-radius:10px; font-size:24px; font-weight:700; }
+  .rvol .val { min-width:58px; text-align:center; font-size:24px; font-weight:700; }
+  .rlist { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .rlist button { background:var(--btn); border-radius:10px; padding:8px 10px; text-align:left; min-height:58px; min-width:0; }
+  .rlist button .n { display:block; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rlist button .s { display:block; font-size:12.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rlist button.on { background:var(--onbg); } .rlist button.on .s { color:var(--ontext2); }
+  .rlist button:disabled, .rvol button:disabled, .rpp:disabled { opacity:.45; }
+
   /* 設定（接続） */
   .devs td { padding:6px 2px; font-size:14px; border-top:1px solid var(--line); }
   .devs td:last-child { text-align:right; }
@@ -169,7 +193,8 @@
     #nav { top:0; right:auto; width:calc(var(--navw) + env(safe-area-inset-left)); grid-template-columns:1fr; grid-auto-rows:min-content;
            align-content:start; gap:4px; border-top:0; border-right:1px solid var(--line);
            padding:calc(var(--sat) + 6px) 6px 6px calc(env(safe-area-inset-left) + 6px); }
-    #nav button { padding:8px 0; font-size:12px; }
+    #nav { gap:2px; overflow-y:auto; }
+    #nav button { padding:5px 0 4px; font-size:11.5px; }   /* 7 つ（ラジオを足した）が横の iPhone の高さに入るように */
     #top, main { margin-left:calc(var(--navw) + env(safe-area-inset-left)); }
     #top { grid-template-columns:auto auto 1fr auto auto; }
     #top .chips { grid-column:auto; grid-row:1; justify-self:end; grid-column-start:3; }
@@ -186,6 +211,7 @@
     #h-cab { grid-area:1 / 4 / span 5 / span 1; } #h-out { grid-area:6 / 4 / span 5 / span 1; } #h-co2 { grid-area:11 / 4 / span 5 / span 1; }
     .grid4 { grid-template-columns:repeat(4, 1fr); }
     .lights { grid-template-columns:1fr 1fr 1fr; }
+    .rlist { grid-template-columns:repeat(4, 1fr); }
     #pg-inv .invgrid { grid-template-columns:1.15fr 1fr 1fr; }
     .invbig { grid-column:auto; grid-row:span 2; }
   }
@@ -366,6 +392,26 @@
     </div>
   </section>
 
+  <!-- ラジオ（0.6.3。本体のラジオのページと同じ。局を押すとすぐ流れる：機器の状態ではないので確認なし） -->
+  <section class="page hidden" id="pg-radio">
+    <div class="card hidden" id="ra-old">
+      <div style="font-size:16px;font-weight:600">ファームの更新が要ります</div>
+      <p class="p">本体のファームが古いので、iPhone からラジオを操作できません。本体を 0.6.3 以降にすると使えます（本体の画面のラジオはそのまま使えます）。</p>
+    </div>
+    <div id="ra-main">
+      <div class="card">
+        <div class="rnow">
+          <div class="rt"><div class="rname" id="ra-name">ラジオ</div><div class="rst" id="ra-st">止まっています</div><div class="rtitle" id="ra-title"></div></div>
+          <button class="rpp" id="ra-pp" aria-label="再生・停止"><svg viewBox="0 0 24 24" id="ra-pp-i"><path d="M8 5v14l11-7z"/></svg></button>
+        </div>
+        <div class="rbuf num"><span id="ra-buf-k">ためている音</span><div class="bar"><div id="ra-bar"></div></div><span id="ra-buf">--</span></div>
+      </div>
+      <div class="rvol"><span class="k">ラジオの音量</span><button id="ra-vm">−</button><span class="val num" id="ra-vol">--</span><button id="ra-vp">+</button></div>
+      <div class="rlist" id="ra-list"></div>
+      <p class="note" id="ra-note">音は本体のスピーカーから出ます。ラジオの間は「ヘイクロード」の呼びかけが効きません。NHK は放送より遅れて届きます（目安で 30 秒ほど）。</p>
+    </div>
+  </section>
+
   <!-- 設定（接続と機器） -->
   <section class="page hidden" id="pg-set">
     <div class="card">
@@ -396,6 +442,7 @@
   <button data-pg="chg"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>充電器</button>
   <button data-pg="inv"><svg viewBox="0 0 24 24"><path d="M16 7V3h-2v4h-4V3H8v4H7a1 1 0 0 0-1 1v4a6 6 0 0 0 5 5.9V21h2v-3.1A6 6 0 0 0 18 12V8a1 1 0 0 0-1-1h-1z"/></svg>INV</button>
   <button data-pg="room"><svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2zM9 20h6v1a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1z"/></svg>車内</button>
+  <button data-pg="radio"><svg viewBox="0 0 24 24"><path d="M4 8h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zm3.5 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM13 11.5V13h6v-1.5zm0 3.5v1.5h6V15zM5.6 6.6 16.8 2.4l.6 1.5L8.6 7.2z"/></svg>ラジオ</button>
   <button data-pg="set"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>設定</button>
 </nav>
 
@@ -413,10 +460,13 @@ const SVC  = '5c3a0001-8d1e-4b6f-a2c4-7e9f0b1d2c3a';
 const STAT = '5c3a0002-8d1e-4b6f-a2c4-7e9f0b1d2c3a';
 const CMD  = '5c3a0003-8d1e-4b6f-a2c4-7e9f0b1d2c3a';
 const RES  = '5c3a0004-8d1e-4b6f-a2c4-7e9f0b1d2c3a';
-const PG = { home: 1, batt: 2, chg: 3, room: 4 };       // 命令 {"c":"pg","a":k} の k（main/ble_app.h の BLE_APP_PG_*）
-const NEED = { home: 0, batt: PG.batt, chg: PG.chg, inv: 0, room: PG.room, set: PG.room };   // ホームのほかに読むページ
-const KEY = { 2: 'batt', 3: 'chg', 4: 'room' };
-const TITLE = { home: 'ホーム', batt: 'バッテリー', chg: '走行充電器', inv: 'インバーター', room: '車内', set: '設定' };
+const PG = { home: 1, batt: 2, chg: 3, room: 4, radio: 5, rlist: 6 };   // 命令 {"c":"pg","a":k} の k（main/ble_app.h の BLE_APP_PG_*）
+const N_RLIST = 4;                                      // 局の一覧のページの数（6〜9。main/ble_app.h の BLE_APP_N_RLIST）
+const NEED = { home: 0, batt: PG.batt, chg: PG.chg, inv: 0, room: PG.room, radio: PG.radio, set: PG.room };   // ホームのほかに読むページ
+const KEY = { 2: 'batt', 3: 'chg', 4: 'room', 5: 'radio' };
+const TITLE = { home: 'ホーム', batt: 'バッテリー', chg: '走行充電器', inv: 'インバーター', room: '車内', radio: 'ラジオ', set: '設定' };
+const R_AREA = ['札幌', '仙台', '東京', '名古屋', '大阪', '広島', '松山', '福岡'];   // 本体の vm_radio.c と同じ順
+const R_RING_MS = 22000;                                // 本体がためられる長さ（PCM のリング、約 22 秒）：棒の長さの目安
 const DEV_NAMES = ['電池 1', '電池 2', '電池 3', '走行充電器', 'ソーラー'];
 const DEV_STATE = ['未登録', '探しています', '接続中…', '通信中', '応答なし'];
 const RAIN_TXT = ['', '1 mm/h 未満', '1〜5 mm/h', '5〜10 mm/h', '10〜20 mm/h', '20〜30 mm/h', '30〜50 mm/h', '50〜80 mm/h', '80 mm/h 以上'];
@@ -440,7 +490,10 @@ let everRead = false, retryN = 0, retryTimer = null, opening = false;
 let legacy = false;                                     // 0.6.0 より前のファーム（ページが無い）
 let demo = false, demoTimer = null;
 let page = 'set', solar = false, btSel = 0, roomTab = 2, maxSet = null, co2MuteUntil = 0, rainClosed = null;
-const D = { home: null, batt: null, chg: null, room: null, at: 0 };   // 最後に読めたページ
+const D = { home: null, batt: null, chg: null, room: null, radio: null, at: 0 };   // 最後に読めたページ
+// ラジオ：局の一覧（[名前, 説明]。版が変わるまで読み直さない）、古いファームか、音量を押した後に本体の値で戻さない間
+let rlist = null, rlistV = null, rlistN = -1, radioOld = false, radioOldAt = 0, radioFails = 0, rvolLocal = null, rvolUntil = 0, rvolTimer = null;
+let rplayLocal = null, rplayUntil = 0;                   // 押した局（本体がページを作り直すまでの 3 秒は、こちらを見せる）
 const pending = new Map();                              // command id -> resolve
 
 // GATT の操作は 1 度に 1 つ（Web Bluetooth は重ねると「操作中」で失敗する）
@@ -568,7 +621,7 @@ async function openGattBody(manual) {
     chRes.addEventListener('characteristicvaluechanged', ev => onResult(dec(ev.target.value)));
   } catch (e) { console.warn('notify', e); }
   // ページを知っているファームか：ホームのページを読んでみる（"nb" があれば 0.6.0 以上）
-  legacy = false;
+  legacy = false; radioOld = false; radioFails = 0; rlistN = -1; rplayLocal = null;
   try {
     const h = await readPage(PG.home);
     if (!h || h.nb === undefined) legacy = true; else { D.home = h; D.at = Date.now(); }
@@ -631,12 +684,45 @@ async function poll() {
       const h = await readPage(PG.home);
       if (h) { D.home = h; D.at = Date.now(); }
       const k = NEED[page];
-      if (k) { const p = await readPage(k); if (p) D[KEY[k]] = p; }
+      if (k === PG.radio) await pollRadio();
+      else if (k) { const p = await readPage(k); if (p) D[KEY[k]] = p; }
     }
     showErr('');
     render();
   } catch (e) { console.warn('read', e); }
   finally { polling = false; }
+}
+
+// ラジオのページ（開いている間だけ、2 秒ごと）。0.6.3 より前のファームはページ 5 の切り替え（書き込み）を断る：
+// 読みが 3 回続けて失敗したら「ファームの更新が要ります」を出す。一時的な失敗で固まらないよう、その後も 1 分に 1 回
+// 読み直し、読めたら戻す。空の読み（JSON にならない）は古いファームのしるしではないので数えない
+async function pollRadio() {
+  if (legacy) { radioOld = true; return; }
+  if (radioOld && Date.now() - radioOldAt < 60000) return;
+  let p;
+  try { p = await readPage(PG.radio); }
+  catch (e) {
+    if (chStat && device && device.gatt.connected && (radioOld || ++radioFails >= 3)) { radioOld = true; radioOldAt = Date.now(); }
+    return;
+  }
+  if (!p || !Array.isArray(p.r)) return;
+  radioFails = 0; radioOld = false;
+  if (rplayLocal !== null && Date.now() < rplayUntil && p.r[1] !== rplayLocal) {   // 本体がまだ前の局のページを返している
+    p.r[1] = rplayLocal; p.r[0] = rplayLocal >= 0 ? 1 : 0;
+    if (rplayLocal >= 0) { p.r[2] = rplayLocal; p.t = ''; p.e = ''; p.r[4] = 0; p.r[5] = 3000; }
+  }
+  D.radio = p;
+  const n = p.r[8], v = D.home && D.home.v;
+  if (!rlist || rlistN !== n || rlistV !== v) {   // 局の一覧：入るだけずつ N_RLIST ページまで（欠けても読み直し続けない）
+    const out = [];
+    for (let i = 0; i < N_RLIST && out.length < n; i++) {
+      const q = await readPage(PG.rlist + i);
+      if (!q || !Array.isArray(q.s) || q.o !== out.length) break;
+      out.push(...q.s);
+      if (!q.s.length) break;
+    }
+    if (out.length || !n) { rlist = out; rlistV = v; rlistN = n; }
+  }
 }
 
 // 0.6.0 より前のファームの状態の JSON を、新しい並びに直す（出せない値は null）
@@ -697,6 +783,44 @@ async function applyMax() {
   toast((r.ok ? '✓ ' : '✗ ') + (r.msg || (r.ok ? '変更しました' : '変更できませんでした')), 5000);
 }
 
+// ---------- ラジオ（機器の状態ではないので確認なし。本体の画面と同じく押したらすぐ見た目を変える） ----------
+function radioNowIs(st) {                               // 本体の now_is
+  const r = D.radio && D.radio.r; if (!r) return;
+  r[1] = st; r[0] = st >= 0 ? 1 : 0;
+  if (st >= 0) { r[2] = st; D.radio.t = ''; D.radio.e = ''; r[4] = 0; r[5] = 3000; }
+  render();
+}
+async function radioSend(cmd, okMsg) {
+  if (demo) return true;
+  const r = await send(cmd);
+  if (!r.ok && r.msg === '不明な命令です') { radioOld = true; radioOldAt = Date.now(); render(); return false; }
+  if (!r.ok) toast('✗ ' + (r.msg || '送れませんでした'), 5000);
+  else if (okMsg) toast(okMsg);
+  return r.ok;
+}
+function radioPlay(st) {
+  const r = D.radio && D.radio.r;
+  if (!r) return;
+  if (st >= 0 && r[1] === st && r[0] !== 0) return;      // もう流れている
+  radioNowIs(st);
+  rplayLocal = st; rplayUntil = Date.now() + 3000;
+  radioSend({ c: 'radio', a: st }).then(ok => { if (!ok) rplayLocal = null; });
+  if (chStat) setTimeout(poll, 600);
+}
+function radioPP() {
+  const r = D.radio && D.radio.r; if (!r) return;
+  const n = r[8] || 0;
+  radioPlay(r[1] >= 0 ? -1 : r[2] >= 0 && r[2] < n ? r[2] : 0);
+}
+function radioVol(d) {
+  const r = D.radio && D.radio.r; if (!r) return;
+  const v = Math.max(0, Math.min(100, (rvolLocal ?? r[3]) + d * 5));
+  rvolLocal = v; rvolUntil = Date.now() + 4000; r[3] = v;
+  render();
+  clearTimeout(rvolTimer);                              // 続けて押したら最後の値だけ送る（本体の命令の待ち行列は 4 つ）
+  rvolTimer = setTimeout(() => { radioSend({ c: 'rvol', a: v }); }, 400);
+}
+
 async function pressInverter() {
   const st = D.home && D.home.inv ? D.home.inv[0] : -1;
   const on = st !== 1;                                  // ON なら OFF に、それ以外は ON に（本体の inv_press_cb）
@@ -718,6 +842,7 @@ function render() {
   txt('ptitle', page === 'chg' && solar ? 'ソーラー' : TITLE[page]);
   const h = D.home;
   renderSet();
+  renderRadio();                                        // 接続していない間も「接続していません」を出す
   if (!h) return;
   const [socWarn, co2Warn, co2Alarm, btWarn, btAlarm, dtWarn, dtAlarm] = h.th || [20, 1000, 1500, 45, 55, 70, 80];
   show('demo', !!h.demo);
@@ -865,6 +990,64 @@ function render() {
   else txt('r-chgt', `できる温度 ・ ${bk[6]}〜${bk[7]}℃`, 'rv');
 }
 
+// ラジオ（本体の vmrd_update と同じ文）
+function renderRadio() {
+  const old = radioOld || (legacy && !demo);
+  show('ra-old', old); show('ra-main', !old);
+  if (old) return;
+  const R = D.radio, r = R && R.r, live = demo || !!chStat;
+  const n = r ? r[8] : 0, list = rlist || [];
+  const on = !!r && r[1] >= 0 && r[1] < n;
+  const shown = on ? r[1] : r && r[2] >= 0 && r[2] < n ? r[2] : -1;
+  txt('ra-name', shown >= 0 && list[shown] ? list[shown][0] : 'ラジオ', 'rname' + (on ? '' : ' dimv'));
+  let st = '止まっています', sc = '';
+  if (!r) st = live ? '読んでいます…' : '接続していません';
+  else if (on) switch (r[0]) {
+    case 1: st = 'つないでいます…'; break;
+    case 2: st = '音をためています…'; break;
+    case 3: st = '再生中'; sc = 'okc'; break;
+    case 4: st = 'ほかの音を先に鳴らしています'; sc = 'warnc'; break;
+    case 5: st = 'つなぎ直します' + (R.e ? `（${R.e}）` : ''); sc = 'warnc'; break;
+  }
+  txt('ra-st', st, 'rst ' + sc);
+  let title = '';
+  if (on && R.t) title = R.t;
+  else if (shown >= 0 && list[shown] && list[shown][0].startsWith('NHK') && r[6] >= 0 && r[6] < 8)
+    title = `${R_AREA[r[6]]}の放送${r[7] < 0 ? '（場所から自動）' : ''}`;
+  txt('ra-title', title, 'rtitle');
+  const pp = $('ra-pp');
+  pp.classList.toggle('on', on);
+  $('ra-pp-i').innerHTML = on ? '<path d="M6 6h12v12H6z"/>' : '<path d="M8 5v14l11-7z"/>';
+  pp.disabled = !r || !live;
+  // ためている音：ためている最中は目標まで、鳴っている間は本体がためられる長さ（約 22 秒）に対して
+  const buf = r ? r[4] : 0, fill = r ? r[5] : 0;
+  const bar = $('ra-bar');
+  if (on && fill > 0) {
+    txt('ra-buf-k', 'ためています');
+    txt('ra-buf', `${(buf / 1000).toFixed(1)} / ${Math.round(fill / 1000)} 秒`);
+    bar.style.width = Math.min(100, buf / fill * 100) + '%'; bar.style.background = 'var(--warn)';
+  } else {
+    txt('ra-buf-k', 'ためている音');
+    txt('ra-buf', on ? `${(buf / 1000).toFixed(1)} 秒` : '--');
+    bar.style.width = (on ? Math.min(100, buf / R_RING_MS * 100) : 0) + '%';
+    bar.style.background = buf < 3000 ? 'var(--warn)' : 'var(--ok)';
+  }
+  if (r && rvolLocal !== null && Date.now() > rvolUntil) rvolLocal = null;
+  const vol = r ? (rvolLocal ?? r[3]) : null;
+  txt('ra-vol', vol === null ? '--' : vol + '%');
+  $('ra-vm').disabled = $('ra-vp').disabled = !r || !live;
+  const sel = on ? r[1] : -1;
+  const el = $('ra-list');
+  const key = list.map(x => x[0]).join('|') + '#' + sel + '#' + (r && live ? 1 : 0) + '#' + n;
+  if (el.dataset.key !== key) {                         // 変わったときだけ作り直す（押している最中に消えないように）
+    el.dataset.key = key;
+    el.innerHTML = list.length ? list.map(([nm, sb], i) =>
+      `<button data-st="${i}" class="${i === sel ? 'on' : ''}"${r && live ? '' : ' disabled'}><span class="n">${esc(nm)}</span><span class="s">${esc(sb)}</span></button>`).join('')
+      : `<p class="note">${live ? '局の一覧を読んでいます…' : '「設定」で VanMon に接続すると、局の一覧が出ます。'}</p>`;
+    if (list.length && list.length < n) el.innerHTML += `<p class="note">局の一覧の一部（${list.length} / ${n} 局）しか出せていません。</p>`;
+  }
+}
+
 // 結露（本体の condensation_update）。外の気温は車外の温湿度計、無ければ天気のいまの気温
 function renderDew(e, cabOk, outOk) {
   const r = D.room || {}, wx = r.wx;
@@ -897,6 +1080,10 @@ function renderSet() {
 }
 
 // ---------- デモ（本体のデモに近い値。Bluetooth が無いブラウザで画面だけ見るため） ----------
+// 本体の局の表（main/radio.c）と同じ。デモのときだけ使う
+const DEMO_RLIST = [['NHK 第1', 'ニュース・話'], ['NHK FM', '音楽・クラシック'], ['湘南ビーチ FM', '湘南の地元局'], ['FM かほく', '石川の地元局'],
+  ['J1 Hits', 'いまの J-Pop'], ['J-Pop Sakura', '懐かしい J-Pop'], ['J1 Gold', '昭和の歌'], ['シティポップ', '日本のシティポップ'],
+  ['Jazz Sakura', 'ジャズ'], ['OTTAVA', 'クラシック'], ['Groove Salad', '落ち着いた電子音楽'], ['Radio Paradise', '洋楽いろいろ'], ['富士山の森の音', '森の音（東大）']];
 function demoData(t) {
   const w = Math.sin(t / 7) * 3, now = new Date();
   return {
@@ -909,6 +1096,7 @@ function demoData(t) {
                 [66, 13.23, 0.5, 100, 211.0, 320, 98, 19, 21, 4, 0, 0, 0, 1, 0, 30210, [3.309, 3.306, 3.310, 3.309]],
                 [66, 13.24, 0.5, 99, 212.9, 320, 101, 21, 23, 3, 0, 0, 0, 1, 0, 31055, [3.310, 3.311, 3.309, 3.310]]] },
     chg: { mx: 40, d: [13.6, 41.5, 49, 14.1, 41.9, 591, 18.2, 0.80, 15, 37, 512, 612, 8, 0, 0], s: [13.6, 9.2, 38.5, 3.38, 130, 9, 118, 214] },
+    radio: { r: [3, 4, 4, 40, 14200 + Math.round(w * 300), 0, 2, -1, DEMO_RLIST.length], t: 'YOASOBI - アイドル', e: '' },
     room: { wx: [8.0, 2.0, 1.0, 1], hr: now.getHours(), lights: -1,
       dev: [[1, 3, -62, 'LT-12V-320Ah-1'], [1, 3, -66, 'LT-12V-320Ah-2'], [1, 3, -70, 'LT-12V-320Ah-3'], [1, 3, -58, 'BT-TH-DCC50S'], [1, 3, -75, 'BT-TH-ROVER']] },
   };
@@ -916,7 +1104,15 @@ function demoData(t) {
 function startDemo() {
   demo = true; legacy = false;
   let t = 0;
-  const tick = () => { const x = demoData(t++); D.home = x.home; D.batt = x.batt; D.chg = x.chg; D.room = x.room; D.at = Date.now(); render(); };
+  rlist = DEMO_RLIST; radioOld = false;
+  let rs = null;                                        // デモのラジオは押した操作をそのまま覚える
+  const tick = () => {
+    const x = demoData(t++); D.home = x.home; D.batt = x.batt; D.chg = x.chg; D.room = x.room;
+    if (D.radio && D.radio.r) rs = D.radio.r;
+    if (rs) { x.radio.r[0] = rs[1] >= 0 ? 3 : 0; x.radio.r[1] = rs[1]; x.radio.r[2] = rs[2]; x.radio.r[3] = rs[3];
+              if (rs[1] < 0) x.radio.t = ''; else if (rs[1] !== 4) x.radio.t = rs[1] > 1 ? 'Demo Artist - Demo Song' : ''; }
+    D.radio = x.radio; D.at = Date.now(); render();
+  };
   tick(); clearInterval(demoTimer); demoTimer = setInterval(tick, 2000);
   setLink('デモ', 'warn'); txt('btn-demo', 'デモをやめる');
   go('home');
@@ -924,7 +1120,7 @@ function startDemo() {
 function stopDemo() {
   if (!demo) return;
   demo = false; clearInterval(demoTimer); demoTimer = null;
-  D.home = D.batt = D.chg = D.room = null; D.at = 0; maxSet = null;
+  D.home = D.batt = D.chg = D.room = D.radio = null; D.at = 0; maxSet = null; rlist = null; rlistN = -1; rplayLocal = null;
   setLink('未接続'); txt('btn-demo', 'デモを見る');
   render();
 }
@@ -947,12 +1143,20 @@ $('co2-mute').onclick = () => { co2MuteUntil = Date.now() + 30 * 60 * 1000; rend
 $('max-minus').onclick = () => { if (maxSet !== null) { maxSet = Math.max(10, maxSet - 1); txt('max-set', String(maxSet)); } };
 $('max-plus').onclick = () => { if (maxSet !== null) { maxSet = Math.min(50, maxSet + 1); txt('max-set', String(maxSet)); } };
 $('max-apply').onclick = applyMax;
+$('ra-pp').onclick = radioPP;
+$('ra-vm').onclick = () => radioVol(-1);
+$('ra-vp').onclick = () => radioVol(1);
+$('ra-list').onclick = ev => { const b = ev.target.closest('button[data-st]'); if (b && !b.disabled) radioPlay(+b.dataset.st); };
 $('btn-connect').onclick = connect;
 $('btn-disconnect').onclick = disconnect;
 $('btn-demo').onclick = () => demo ? stopDemo() : startDemo();
 $('lights').innerHTML = LIGHTS.map(n => `<div class="card lcard tap nolight">${BULB}<div class="n">${n}</div><div class="s">未導入</div></div>`).join('');
 // 最初は「設定」（接続）から。?demo を付けて開くとデモ
-if (/[?&]demo\b/.test(location.search)) startDemo(); else go('set');
+if (/[?&]demo\b/.test(location.search)) {
+  startDemo();
+  const hp = location.hash.slice(1);                    // ?demo#radio などで、そのページを開く（画面の確かめ用）
+  if (TITLE[hp] && hp !== 'set') go(hp);
+} else go('set');
 </script>
 </body>
 </html>
