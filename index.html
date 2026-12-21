@@ -581,7 +581,8 @@ function go(p) {
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.pg === p));
   window.scrollTo(0, 0);
   render();
-  if (chStat && !legacy) poll();
+  // 接続直後のページ待ち（openGattBody）の間は読まない：そちらが終われば 2 秒ごとの読み取りが始まる（12-21 の点検）
+  if (chStat && !legacy && !opening) poll();
 }
 
 // ---------- 接続（0.5 の版と同じ流れ） ----------
@@ -605,10 +606,19 @@ async function connect() {
     clearTimeout(retryTimer); retryTimer = null; retryN = 0;
     await openGatt(true);
   } catch (e) {
+    if (e && e.aborted) return;                         // もっと新しい試みに替わった
     setLink('未接続');
     if (e && e.name === 'NotFoundError') return;
+    // 読めた後で切れた（ページ待ちの間など）：自動の再接続を予約する。opening は openGatt の finally で戻っている（12-21 の点検）
+    if (e && e.lost && !userClosed && device) {
+      setLink('切断', 'err');
+      scheduleRetry();
+      return;
+    }
+    // 登録の案内は、暗号化した最初の読み取りが失敗したときだけ出す
     showErr('接続できませんでした：' + (e && e.message ? e.message : e) +
-            '（初めての iPhone なら、VanMon で「新しい iPhone を登録する」を押してからもう一度）');
+            (e && e.needReg ? '（初めての iPhone なら、VanMon で「新しい iPhone を登録する」を押してからもう一度）'
+                            : '（VanMon が近くにあるか確かめて、もう一度「接続」を押してください）'));
   }
 }
 
@@ -631,8 +641,12 @@ async function getChars() {
     } catch (e) { try { dev.gatt.disconnect(); } catch {} throw e; }      // 待っている接続を取り消す
     finally { clearTimeout(tm); }
   }
-  const svc = await server.getPrimaryService(SVC);
-  const cs = await svc.getCharacteristic(STAT), cc = await svc.getCharacteristic(CMD), cr = await svc.getCharacteristic(RES);
+  // つながった後で特性を取れなかったら、リンクを切ってから投げる（つながったまま残ると「接続」も再試行も何もしない。12-21 の点検）
+  let cs, cc, cr;
+  try {
+    const svc = await server.getPrimaryService(SVC);
+    cs = await svc.getCharacteristic(STAT); cc = await svc.getCharacteristic(CMD); cr = await svc.getCharacteristic(RES);
+  } catch (e) { try { dev.gatt.disconnect(); } catch {} throw e; }
   if (dev !== device) { const e = new Error('取り消し'); e.aborted = true; throw e; }   // 相手が替わった古い試み
   chStat = cs; chCmd = cc; chRes = cr;
 }
@@ -652,6 +666,8 @@ async function openGattBody(manual, gen) {
       checkGen(gen);
       if (manual || !everRead) userClosed = true;
       try { device.gatt.disconnect(); } catch {}
+      // 登録が要るかもしれない失敗の印（暗号化した最初の読み取りの失敗。電波で切れただけの場合と見分けられるかは未検証）
+      if (e2 && typeof e2 === 'object') e2.needReg = true;
       throw e2;
     }
   }
@@ -665,17 +681,43 @@ async function openGattBody(manual, gen) {
     chRes.addEventListener('characteristicvaluechanged', ev => onResult(dec(ev.target.value)));
   } catch (e) { console.warn('notify', e); }
   // ページを知っているファームか：ホームのページを読んでみる（"nb" があれば 0.6.0 以上）
+  // 本体は暗号化の後の 1 秒ごとの tick でページを作る：それまでは {"wait":1}（0.6.6 から）か "{}"（0.6.0〜0.6.5 の
+  // 起動直後）が返る。これを古いファームと取り違えないよう、1.5 秒おきに 4 回まで読み直す。それでも「まだ」なら
+  // 古いファームとはせず、2 秒ごとの読み取りに任せる（12-21 の点検）
   legacy = false; radioOld = false; radioFails = 0; rlistN = -1; rplayLocal = null;
-  try {
-    const h = await readPage(PG.home);
-    if (!h || h.nb === undefined) legacy = true; else { D.home = h; D.at = Date.now(); }
-  } catch { legacy = true; }
+  // 読み取りが例外で失敗しても、すぐには古いファームと決めない：つながっていれば 1.5 秒おいて 2 回まで読み直し、
+  // それでも読めなければ最初の読み取り v0 の形で決める（12-21 の点検：一時的な失敗で新しいファームを古いと取り違えた）
+  let fails = 0;
+  for (;;) {
+    try {
+      let h = await readPage(PG.home);
+      for (let i = 0; i < 4 && pageWait(h); i++) {
+        await new Promise(r => setTimeout(r, 1500));
+        checkGen(gen);
+        h = await readPage(PG.home);
+      }
+      if (!pageWait(h)) { if (!h || h.nb === undefined) legacy = true; else { D.home = h; D.at = Date.now(); } }
+      break;
+    } catch (e) {
+      // 待っている間に切れたら、つながった扱いにせず投げ直す（呼び出し元が再接続を予約する）
+      if ((e && e.aborted) || !(device && device.gatt.connected)) { if (e && typeof e === 'object') e.lost = !e.aborted; throw e; }
+      if (++fails <= 2) { await new Promise(r => setTimeout(r, 1500)); checkGen(gen); continue; }
+      // v0 の版で決める：v0 は接続ごとにページ 0（前からの状態の JSON、"v" に版）なので、新しいファームでも
+      // "nb" は無い。版が 0.6 より前のときだけ古いファームとする。0.6 以上・版が無い・JSON でない・「まだ」
+      // （{"wait":1} か {}）なら決めず、2 秒ごとの読み取りに任せる（12-21 の点検。版の形は ble_app.c・phone_json.c から）
+      let j = null; try { j = JSON.parse(dec(v0)); } catch {}
+      const mv = j && typeof j === 'object' && typeof j.v === 'string' ? /^(\d+)\.(\d+)/.exec(j.v) : null;
+      if (mv && +mv[1] === 0 && +mv[2] < 6) legacy = true;
+      break;
+    }
+  }
   if (legacy) { try { takeLegacy(JSON.parse(dec(v0))); } catch {} }
   show('legacy-note', legacy);
   setLink('接続中', 'ok');
   show('btn-connect', false); show('btn-disconnect', true); show('btn-demo', false); show('connect-note', false);
   clearInterval(pollTimer);
   pollTimer = setInterval(poll, 2000);
+  if (gen === connGen) opening = false;                 // ページ待ちは済んだ：次の go() から読む
   go(page === 'set' ? 'home' : page);
 }
 
@@ -804,9 +846,12 @@ function disconnect() {
 }
 
 // ---------- 読み取り ----------
+// 本体がまだページを作っていない印：{"wait":1}（0.6.6 から）か、空の {}（0.6.0〜0.6.5 の起動直後）
+const pageWait = p => !!p && typeof p === 'object' && !Array.isArray(p) && (p.wait === 1 || !Object.keys(p).length);
+// ページの切り替え（書き込み）と読み取りは 1 つの gatt() で行う：間に別の readPage が入ると、別のページを受け取る
+// （12-21 の点検：接続直後に電池のページを受け取り「古いファーム」と取り違えた）
 async function readPage(k) {
-  await gatt(() => chCmd.writeValue(enc({ c: 'pg', a: k })));
-  const v = await gatt(() => chStat.readValue());
+  const v = await gatt(async () => { await chCmd.writeValue(enc({ c: 'pg', a: k })); return chStat.readValue(); });
   try { return JSON.parse(dec(v)); }
   catch { showErr(`VanMon の値を読めません（${v.byteLength} バイト）。本体のファームを新しくしてください。`); return null; }
 }
@@ -819,10 +864,10 @@ async function poll() {
       takeLegacy(JSON.parse(dec(await gatt(() => chStat.readValue()))));
     } else {
       const h = await readPage(PG.home);
-      if (h) { D.home = h; D.at = Date.now(); }
+      if (h && !pageWait(h)) { D.home = h; D.at = Date.now(); }
       const k = NEED[page];
       if (k === PG.radio) await pollRadio();
-      else if (k) { const p = await readPage(k); if (p) D[KEY[k]] = p; }
+      else if (k) { const p = await readPage(k); if (p && !pageWait(p)) D[KEY[k]] = p; }
     }
     showErr('');
     render();
@@ -884,10 +929,17 @@ function takeLegacy(j) {
 }
 
 // ---------- 命令 ----------
+// 結果：{"id":..,"ok":..,"msg":..}。0.6.6 からの読み取りは、その前の数件を "rs":[{..},..] に足して返す
+// （notify の無い環境で、待っている命令の結果が次の命令で消えないように）。自分の id の結果だけを受け取る
 function onResult(text) {
   let r; try { r = JSON.parse(text); } catch { return; }
-  const res = pending.get(r.id);
-  if (res) { pending.delete(r.id); res(r); }
+  if (!r || typeof r !== 'object') return;
+  const all = [r, ...(Array.isArray(r.rs) ? r.rs : [])];
+  for (const x of all) {
+    if (!x || typeof x !== 'object' || typeof x.id !== 'number') continue;
+    const res = pending.get(x.id);
+    if (res) { pending.delete(x.id); res({ id: x.id, ok: x.ok, msg: x.msg }); }
+  }
 }
 
 async function send(cmd) {
