@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1013">
+<title>VanMon 走行記録</title>
+<!--
+  VanMon の走行記録を見るページ（1 ファイル）。本体の microSD の vanmon/track/YYYYMMDD.csv（と、あれば vanmon/graph/YYYYMMDD.csv）を
+  <input type=file> で選び、ブラウザーの中だけで読む。どこにも送らない（地図のタイルを国土地理院から取るだけ）。
+  track の CSV：time,lat,lon,speed_kmh,soc_pct,gen_W,load_W（time は "YYYY-MM-DD HH:MM:SS"、ローカル時刻、値が無い欄は空）。
+  graph の CSV：time,cell_max_C,dcc_C,gen_W,load_W,cabin_C,out_C,soc_pct（time は "YYYY-MM-DD HH:MM"、1 分ごと）。
+  どちらの CSV かはファイル名ではなく 1 行目のヘッダーで見分ける（iPhone の「ファイル」ではフォルダー名が渡らないため）。
+  電源が急に切れると最後の行が途中で切れることがあるので、欄の数が足りない行・時刻の読めない行は捨てる。
+  色は本体の vm_ui_priv.h の C_* と vm_series.c の系列の色（発電 #4ADE80・消費 #F87171・電池残量 #2DD4BF）に合わせた。
+  URL の後ろに ?demo を付けると、作り物の 2 日分で画面だけ見られる。
+-->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+  :root {
+    --bg:#0E1013; --nav:#13161A; --card:#181B20; --line:#22262D; --btn:#2A2F37; --navon:#232A35;
+    --text:#E8EAED; --text2:#B7BEC8; --muted:#9AA3AE; --dim:#6B7280; --blue:#3987E5; --amber:#C98500;
+    --ok:#4ADE80; --alarm:#F87171; --soc:#2DD4BF; --gen:#4ADE80; --load:#F87171; --border:#343A44;
+    --sat:env(safe-area-inset-top); --sab:env(safe-area-inset-bottom);
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; background:var(--bg); color:var(--text); }
+  body { font:15px/1.4 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; min-height:100vh;
+         -webkit-text-size-adjust:100%; padding-bottom:calc(var(--sab) + 16px); }
+  .num { font-variant-numeric:tabular-nums; font-feature-settings:"tnum"; }
+  .hidden { display:none !important; }
+  button, .filebtn { font-family:inherit; color:inherit; border:0; cursor:pointer; }
+  a { color:var(--cold, #7DB3FF); }
+
+  #top { position:sticky; top:0; z-index:1000; background:var(--bg); border-bottom:1px solid var(--line);
+         padding:calc(var(--sat) + 8px) 12px 8px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  #top .brand { font-weight:700; font-size:17px; margin-right:auto; }
+  .filebtn { background:var(--blue); color:#fff; border-radius:10px; padding:9px 14px; font-size:15px; display:inline-block; }
+  .filebtn.sub { background:var(--btn); color:var(--text); }
+  .filebtn input { display:none; }
+  .btn { background:var(--btn); color:var(--text); border-radius:10px; padding:9px 14px; font-size:15px; }
+  .btn:disabled { opacity:.4; cursor:default; }
+
+  main { padding:10px 12px; display:grid; gap:10px; grid-template-columns:1fr; }
+  .card { background:var(--card); border-radius:10px; padding:10px 12px; position:relative; }
+  .note { color:var(--muted); font-size:13px; }
+  #intro h2 { font-size:17px; margin:0 0 6px; }
+  #intro ol { margin:6px 0 0 1.2em; padding:0; color:var(--text2); }
+  #msg { color:var(--muted); font-size:13px; min-height:1em; }
+  #msg.err { color:var(--alarm); }
+
+  #days { display:flex; gap:8px; overflow-x:auto; padding-bottom:2px; scrollbar-width:thin; }
+  #days button { background:var(--btn); border-radius:10px; padding:7px 11px; text-align:left; white-space:nowrap; flex:0 0 auto; }
+  #days button.on { background:var(--blue); color:#fff; }
+  #days button small { display:block; font-size:12px; opacity:.8; }
+  #days button.nogps:not(.on) { opacity:.55; }
+
+  #sum { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; }
+  #sum .k { color:var(--muted); font-size:12px; }
+  #sum .v { font-size:20px; font-weight:600; white-space:nowrap; }
+  #sum .v .u { font-size:13px; color:var(--text2); font-weight:400; margin-left:2px; }
+
+  #mapcard { padding:0; overflow:hidden; }
+  #map { height:46vh; min-height:260px; background:#1a1e24; }
+  #map .leaflet-tile-pane { filter:brightness(.82) contrast(1.05); }
+  .leaflet-container { font:inherit; background:#1a1e24; }
+  .leaflet-control-attribution { background:rgba(14,16,19,.75) !important; color:var(--text2) !important; font-size:11px; }
+  .leaflet-control-attribution a { color:#7DB3FF !important; }
+  .leaflet-bar a { background:var(--card) !important; color:var(--text) !important; border-color:var(--line) !important; }
+  #fallback { position:absolute; inset:0; width:100%; height:100%; }
+  #mapbar { display:flex; gap:6px; align-items:center; padding:8px 10px; border-top:1px solid var(--line); flex-wrap:wrap; }
+  .seg { display:inline-flex; background:var(--btn); border-radius:9px; padding:2px; }
+  .seg button { background:transparent; border-radius:7px; padding:5px 10px; font-size:14px; color:var(--text2); }
+  .seg button.on { background:var(--blue); color:#fff; }
+  #legend { margin-left:auto; display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
+  #legend .bar { width:90px; height:8px; border-radius:4px; }
+  #credit { font-size:12px; color:var(--muted); padding:0 10px 8px; }
+
+  #graphcard canvas { display:block; width:100%; height:230px; touch-action:pan-y; cursor:crosshair; }
+  .leg { display:flex; gap:14px; font-size:13px; color:var(--text2); flex-wrap:wrap; margin-bottom:4px; }
+  .leg i { display:inline-block; width:12px; height:3px; border-radius:2px; vertical-align:middle; margin-right:5px; }
+  #readout { display:grid; grid-template-columns:repeat(5, auto); gap:2px 12px; font-size:14px; margin-top:6px; justify-content:start; }
+  #readout .k { color:var(--muted); font-size:12px; }
+  #readout .v { font-weight:600; }
+
+  @media (min-width: 960px) {
+    main { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items:start; }
+    #intro, #daycard, #msgcard { grid-column:1 / -1; }
+    #mapcard { grid-row:span 3; }
+    #map { height:calc(100vh - 260px); min-height:420px; }
+    #sum { grid-template-columns:repeat(2, 1fr); }
+  }
+  @media (max-width: 600px) {
+    /* スマホの縦では上のバーが 2 段になり地図を隠すので、固定しない */
+    #top { position:static; }
+  }
+  @media (max-width: 420px) {
+    #sum { grid-template-columns:repeat(2, 1fr); }
+    #readout { grid-template-columns:repeat(3, auto); }
+  }
+</style>
+</head>
+<body>
+<header id="top">
+  <span class="brand">VanMon 走行記録</span>
+  <label class="filebtn">CSV を選ぶ<input id="files" type="file" accept=".csv,text/csv,text/plain" multiple></label>
+  <label class="filebtn sub hidden" id="dirlbl">フォルダーごと<input id="dir" type="file" webkitdirectory multiple></label>
+  <button class="btn" id="gpx" disabled>GPX で書き出す</button>
+</header>
+<main>
+  <section class="card" id="intro">
+    <h2>走った道と、電池・発電の記録を見る</h2>
+    <div class="note">選んだファイルはこの端末のブラウザーの中だけで読みます。どこにも送りません（地図の絵を国土地理院から取るだけです）。</div>
+    <ol class="note">
+      <li>本体の microSD の <b>vanmon/track</b> の CSV を選びます（いくつでも）。iPhone は「ファイル」から SD カードを選べます。</li>
+      <li><b>vanmon/graph</b> の CSV も足すと、自宅にいた時間も含めて電池と発電のグラフが出ます。iPhone では別のフォルダーのファイルを一度に選べないので、もう一度「CSV を選ぶ」を押して足してください（前に選んだ分は残ります）。</li>
+      <li>グラフを押す・なぞると地図の上の位置が動きます。地図の線を押すと、グラフのカーソルがその時刻へ動きます。</li>
+    </ol>
+  </section>
+  <section class="card hidden" id="msgcard"><div id="msg"></div></section>
+  <section class="card hidden" id="daycard"><div id="days"></div></section>
+
+  <section class="card hidden" id="mapcard">
+    <div style="position:relative"><div id="map"></div><canvas id="fallback" class="hidden"></canvas></div>
+    <div id="mapbar">
+      <span class="note">線の色</span>
+      <div class="seg" id="cmode"><button data-m="speed" class="on">速さ</button><button data-m="soc">電池</button><button data-m="plain">単色</button></div>
+      <span id="legend"><span id="leg0">0</span><span class="bar" id="legbar"></span><span id="leg1">90 km/h</span></span>
+    </div>
+    <div id="credit">地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>（淡色地図）</div>
+  </section>
+
+  <section class="card hidden" id="sumcard">
+    <div id="sum">
+      <div><div class="k">走った距離</div><div class="v num" id="s-dist">--</div></div>
+      <div><div class="k">走った時間</div><div class="v num" id="s-time">--</div></div>
+      <div><div class="k">発電量</div><div class="v num" id="s-wh">--</div></div>
+      <div><div class="k">電池（最小〜最大）</div><div class="v num" id="s-soc">--</div></div>
+    </div>
+    <div class="note" id="s-src" style="margin-top:6px"></div>
+  </section>
+
+  <section class="card hidden" id="graphcard">
+    <div class="leg"><span><i style="background:var(--soc)"></i>電池残量（%・左）</span><span><i style="background:var(--gen)"></i>発電（W・右）</span><span><i style="background:var(--load)"></i>消費（W・右）</span></div>
+    <canvas id="graph"></canvas>
+    <div class="note" style="margin-top:2px">下の帯：<span style="color:#3987E5">■</span> 走行中　<span style="color:#6B7280">■</span> 自宅の外で停車中（帯の無い所は自宅か記録なし）</div>
+    <div id="readout">
+      <div><div class="k">時刻</div><div class="v num" id="r-t">--</div></div>
+      <div><div class="k">速さ</div><div class="v num" id="r-sp">--</div></div>
+      <div><div class="k">電池</div><div class="v num" id="r-soc" style="color:var(--soc)">--</div></div>
+      <div><div class="k">発電</div><div class="v num" id="r-gen" style="color:var(--gen)">--</div></div>
+      <div><div class="k">消費</div><div class="v num" id="r-load" style="color:var(--load)">--</div></div>
+    </div>
+  </section>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+'use strict';
+/* ---- 決まりの値 ---- */
+const GAP_S = 300;          // 点と点の間がこれより空いたら線を切る（自宅にいた・電源が切れていた）
+const MOVE_KMH = 5;         // 本体と同じ「動いている」の境目
+const MAX_JUMP_KMH = 250;   // これより速い飛びは GPS の誤りとして距離に数えない
+const SER_GAP_S = 600;      // グラフの線をつながない間隔
+const $ = id => document.getElementById(id);
+
+/* days[YYYYMMDD] = { track:[{t,lat,lon,sp,soc,gen,load}], graph:[{t,soc,gen,load}] }、t は 1970 からの秒（ローカル時刻として読む） */
+let days = {};
+let cur = null;             // 選んでいる日の計算済みのまとめ
+let cursorT = null;         // カーソルの時刻（秒）
+let colorMode = 'speed';
+
+/* ---- CSV を読む ---- */
+function parseTime(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?$/.exec(s.trim());
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+  if (isNaN(d)) return null;
+  return { t: d.getTime() / 1000, key: m[1] + m[2] + m[3] };
+}
+function num(s) {
+  if (s === undefined) return null;
+  s = s.trim();
+  if (s === '') return null;
+  const v = Number(s);
+  return Number.isFinite(v) ? v : null;
+}
+/* 1 つの CSV を読み、種類（track／graph）と行の数を返す。読めない行は捨てる */
+function parseCsv(text) {
+  const lines = text.replace(/^﻿/, '').split(/\r?\n/);
+  // 改行で終わっていない最後の行は、電源が急に切れて途中で切れた行（最後の欄の途中で切れると欄の数はそろってしまう）。
+  // 本体の read_rows と同じく捨てる
+  let cut = 0;
+  if (lines.length > 1 && !/\n$/.test(text) && lines[lines.length - 1].trim()) { lines.pop(); cut = 1; }
+  const head = (lines[0] || '').trim().split(',').map(s => s.trim());
+  const ix = n => head.indexOf(n);
+  let kind = null;
+  if (ix('lat') >= 0 && ix('lon') >= 0) kind = 'track';
+  else if (ix('cell_max_C') >= 0 || (ix('soc_pct') >= 0 && ix('gen_W') >= 0)) kind = 'graph';
+  if (!kind || ix('time') !== 0) return { kind: null, rows: 0, bad: 0 };
+  let rows = 0, bad = 0;
+  const iLat = ix('lat'), iLon = ix('lon'), iSp = ix('speed_kmh'), iSoc = ix('soc_pct'), iGen = ix('gen_W'), iLoad = ix('load_W');
+  for (let i = 1; i < lines.length; i++) {
+    const ln = lines[i];
+    if (!ln.trim()) continue;
+    const f = ln.split(',');
+    if (f.length !== head.length) { bad++; continue; }          // 途中で切れた行
+    const tm = parseTime(f[0]);
+    if (!tm) { bad++; continue; }
+    const d = days[tm.key] || (days[tm.key] = { track: [], graph: [] });
+    const soc = num(f[iSoc]), gen = num(f[iGen]), load = num(f[iLoad]);
+    if (kind === 'track') {
+      const lat = num(f[iLat]), lon = num(f[iLon]);
+      if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180 || (lat === 0 && lon === 0)) { bad++; continue; }
+      d.track.push({ t: tm.t, lat, lon, sp: iSp >= 0 ? num(f[iSp]) : null, soc, gen, load });
+    } else {
+      d.graph.push({ t: tm.t, soc, gen, load });
+    }
+    rows++;
+  }
+  return { kind, rows, bad: bad + cut };
+}
+
+function dedupSort(arr) {
+  arr.sort((a, b) => a.t - b.t);
+  const out = [];
+  for (const p of arr) { if (out.length && out[out.length - 1].t === p.t) out[out.length - 1] = p; else out.push(p); }
+  return out;
+}
+
+async function loadFiles(list) {
+  const files = [...list].filter(f => /\.(csv|txt)$/i.test(f.name) || f.type.startsWith('text'));
+  if (!files.length) { showMsg('CSV のファイルが選ばれていません。', true); return; }
+  let nT = 0, nG = 0, nBad = 0, skipped = [];
+  for (const f of files) {
+    let text;
+    try { text = await f.text(); } catch (e) { skipped.push(f.name); continue; }
+    const r = parseCsv(text);
+    if (!r.kind) { skipped.push(f.name); continue; }
+    if (r.kind === 'track') nT++; else nG++;
+    nBad += r.bad;
+  }
+  for (const k in days) { days[k].track = dedupSort(days[k].track); days[k].graph = dedupSort(days[k].graph); }
+  let s = `走行記録 ${nT} 個・グラフ ${nG} 個のファイルを読みました。`;
+  if (nBad) s += `読めない行（途中で切れた行など）${nBad} 行は飛ばしました。`;
+  if (skipped.length) s += `形の違うファイル ${skipped.length} 個は読みませんでした（${skipped.slice(0, 3).join('、')}${skipped.length > 3 ? ' ほか' : ''}）。`;
+  showMsg(s, false);
+  buildDays();
+}
+
+function showMsg(s, err) { $('msgcard').classList.remove('hidden'); $('msg').textContent = s; $('msg').classList.toggle('err', !!err); }
+
+/* ---- 計算 ---- */
+function hav(a, b) {
+  const R = 6371008.8, r = Math.PI / 180;
+  const dLa = (b.lat - a.lat) * r, dLo = (b.lon - a.lon) * r;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+/* 道を「つながる区間」に分け、距離・走った時間を数える */
+function analyzeTrack(tr) {
+  const segs = []; let seg = []; let dist = 0, drive = 0;
+  for (let i = 0; i < tr.length; i++) {
+    const p = tr[i], q = tr[i - 1];
+    if (q && p.t - q.t <= GAP_S) {
+      const d = hav(q, p), dt = p.t - q.t;
+      if (dt > 0 && d / dt * 3.6 <= MAX_JUMP_KMH) dist += d;
+      const moving = (p.sp ?? 0) >= MOVE_KMH || (q.sp ?? 0) >= MOVE_KMH || (dt > 0 && d / dt * 3.6 >= MOVE_KMH);
+      if (moving) drive += dt;
+      p.mv = moving;
+    } else {
+      if (seg.length) segs.push(seg);
+      seg = [];
+      p.mv = (p.sp ?? 0) >= MOVE_KMH;
+    }
+    seg.push(p);
+  }
+  if (seg.length) segs.push(seg);
+  return { segs, dist, drive };
+}
+/* グラフの系列：graph の CSV があればそれ（1 分ごと・自宅の時間も）を元にし、graph の行が近くに無い時間は track の値で埋める */
+function buildSeries(d) {
+  const g = d.graph;
+  if (!g.length) return { pts: d.track.map(p => ({ t: p.t, soc: p.soc, gen: p.gen, load: p.load })), src: 'track' };
+  const gt = g.map(p => p.t);
+  const near = t => { let lo = 0, hi = gt.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (gt[m] < t) lo = m + 1; else hi = m; }
+    return Math.min(Math.abs(gt[lo] - t), lo > 0 ? Math.abs(gt[lo - 1] - t) : 1e9); };
+  const extra = d.track.filter(p => near(p.t) > 150).map(p => ({ t: p.t, soc: p.soc, gen: p.gen, load: p.load }));
+  return { pts: dedupSort(g.concat(extra)), src: extra.length ? 'both' : 'graph' };
+}
+function integrateWh(pts) {
+  let wh = 0, ok = false;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], dt = b.t - a.t;
+    if (dt <= 0 || dt > SER_GAP_S || a.gen === null || b.gen === null) continue;
+    wh += (a.gen + b.gen) / 2 * dt / 3600; ok = true;
+  }
+  return ok ? wh : null;
+}
+function dayStat(key) {
+  const d = days[key];
+  const a = analyzeTrack(d.track);
+  const ser = buildSeries(d);
+  let smin = null, smax = null;
+  for (const p of ser.pts) if (p.soc !== null) { smin = smin === null ? p.soc : Math.min(smin, p.soc); smax = smax === null ? p.soc : Math.max(smax, p.soc); }
+  const ts = ser.pts.map(p => p.t).concat(d.track.map(p => p.t));
+  return { key, d, ...a, ser: ser.pts, src: ser.src, wh: integrateWh(ser.pts), smin, smax,
+           t0: Math.min(...ts), t1: Math.max(...ts) };
+}
+
+/* ---- 日付の一覧 ---- */
+const WD = '日月火水木金土';
+function keyLabel(k) { const d = new Date(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8)); return `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）`; }
+function fmtKm(m) { return m >= 10000 ? (m / 1000).toFixed(0) : (m / 1000).toFixed(1); }
+function buildDays() {
+  const keys = Object.keys(days).filter(k => days[k].track.length || days[k].graph.length).sort().reverse();
+  const box = $('days'); box.innerHTML = '';
+  if (!keys.length) { showMsg('読める行がありませんでした。vanmon/track の CSV を選んでください。', true); return; }
+  for (const k of keys) {
+    const a = analyzeTrack(days[k].track);
+    const b = document.createElement('button');
+    b.dataset.k = k;
+    if (!days[k].track.length) b.classList.add('nogps');   // graph だけの日（自宅にいた日など）は目立たなく
+    b.innerHTML = `${keyLabel(k)}<small class="num">${days[k].track.length ? fmtKm(a.dist) + ' km' : '道の記録なし'}</small>`;
+    b.onclick = () => selectDay(k);
+    box.appendChild(b);
+  }
+  $('daycard').classList.remove('hidden');
+  $('intro').classList.add('hidden');
+  // 最初に開くのは、道の記録がある日のうちいちばん新しい日（無いときだけ、いちばん新しい日）
+  selectDay(keys.find(k => days[k].track.length) || keys[0]);
+}
+
+function fmtDur(s) { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} 時間 ${m} 分` : `${m} 分`; }
+function fmtClock(t) { const d = new Date(t * 1000); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`; }
+
+function selectDay(k) {
+  for (const b of $('days').children) b.classList.toggle('on', b.dataset.k === k);
+  cur = dayStat(k);
+  cursorT = null;
+  ['mapcard', 'sumcard', 'graphcard'].forEach(id => $(id).classList.remove('hidden'));
+  $('s-dist').innerHTML = cur.d.track.length ? `${fmtKm(cur.dist)}<span class="u">km</span>` : '--';
+  $('s-time').textContent = cur.d.track.length ? fmtDur(cur.drive) : '--';
+  $('s-wh').innerHTML = cur.wh === null ? '--' : `${Math.round(cur.wh)}<span class="u">Wh</span>`;
+  $('s-soc').innerHTML = cur.smin === null ? '--' : `${Math.round(cur.smin)}〜${Math.round(cur.smax)}<span class="u">%</span>`;
+  $('s-src').textContent = cur.src === 'track'
+    ? '発電量と電池は走行記録の点から数えました（自宅にいた時間は入りません。graph の CSV も選ぶと 1 日分になります）。'
+    : '発電量と電池はグラフの記録（1 分ごと・自宅にいた時間も含む）から数えました。';
+  $('gpx').disabled = !cur.d.track.length;
+  drawMap(true);
+  drawGraph();
+  updateReadout();
+}
+
+/* ---- 色 ---- */
+function lerpColor(stops, x) {     // stops = [[位置, [r,g,b]], ...]
+  x = Math.max(stops[0][0], Math.min(stops[stops.length - 1][0], x));
+  for (let i = 1; i < stops.length; i++) if (x <= stops[i][0]) {
+    const [p0, c0] = stops[i - 1], [p1, c1] = stops[i], f = (x - p0) / ((p1 - p0) || 1);
+    return `rgb(${c0.map((c, j) => Math.round(c + (c1[j] - c) * f)).join(',')})`;
+  }
+  return `rgb(${stops[stops.length - 1][1].join(',')})`;
+}
+const SPEED_STOPS = [[0, [125, 179, 255]], [30, [57, 135, 229]], [60, [250, 204, 21]], [90, [248, 113, 113]]];
+const SOC_STOPS = [[0, [248, 113, 113]], [50, [250, 204, 21]], [100, [45, 212, 191]]];
+function pointColor(p) {
+  if (colorMode === 'speed') return p.sp === null ? '#9AA3AE' : lerpColor(SPEED_STOPS, p.sp);
+  if (colorMode === 'soc') return p.soc === null ? '#9AA3AE' : lerpColor(SOC_STOPS, p.soc);
+  return '#3987E5';
+}
+function updateLegend() {
+  const st = colorMode === 'soc' ? SOC_STOPS : SPEED_STOPS;
+  const lo = st[0][0], hi = st[st.length - 1][0];
+  $('legbar').style.background = `linear-gradient(90deg, ${st.map(s => `rgb(${s[1].join(',')}) ${(s[0] - lo) / (hi - lo) * 100}%`).join(',')})`;
+  $('leg0').textContent = colorMode === 'soc' ? '0%' : '0';
+  $('leg1').textContent = colorMode === 'soc' ? '100%' : '90 km/h';
+  $('legend').classList.toggle('hidden', colorMode === 'plain');
+}
+
+/* ---- 地図（Leaflet。読めなかったときは canvas に道だけ） ---- */
+let map = null, lineLayer = null, marker = null;
+const hasLeaflet = typeof L !== 'undefined';
+function initMap() {
+  if (map || !hasLeaflet) return;
+  map = L.map('map', { preferCanvas: true, zoomControl: true, attributionControl: true, minZoom: 4, maxZoom: 18 });
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+  L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
+    attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>',
+    minZoom: 4, maxZoom: 18, maxNativeZoom: 18, crossOrigin: false,
+  }).addTo(map);
+  lineLayer = L.layerGroup().addTo(map);
+  map.on('click', e => {
+    if (!cur || !cur.d.track.length) return;
+    const cp = map.latLngToContainerPoint(e.latlng);
+    let best = null, bd = 1e18;
+    for (const p of cur.d.track) {
+      const q = map.latLngToContainerPoint([p.lat, p.lon]); const dd = (q.x - cp.x) ** 2 + (q.y - cp.y) ** 2;
+      if (dd < bd) { bd = dd; best = p; }
+    }
+    if (best && bd <= 30 * 30) setCursor(best.t, false);
+  });
+}
+function drawMap(fit) {
+  updateLegend();
+  if (!cur) return;
+  const tr = cur.d.track;
+  if (!hasLeaflet) { drawFallback(); return; }
+  initMap();
+  lineLayer.clearLayers(); marker = null;
+  if (!tr.length) { map.setView([36.2, 138.0], 5); return; }
+  for (const seg of cur.segs) {
+    if (seg.length === 1) { L.circleMarker([seg[0].lat, seg[0].lon], { radius: 3, color: pointColor(seg[0]), weight: 2, interactive: false }).addTo(lineLayer); continue; }
+    // 下に暗い縁取り、上に色の線（同じ色が続く所はまとめて 1 本に）
+    L.polyline(seg.map(p => [p.lat, p.lon]), { color: '#0E1013', weight: 7, opacity: .55, interactive: false }).addTo(lineLayer);
+    let run = [[seg[0].lat, seg[0].lon]], col = pointColor(seg[1]);
+    for (let i = 1; i < seg.length; i++) {
+      const c = pointColor(seg[i]);
+      if (c !== col) { L.polyline(run, { color: col, weight: 4, opacity: .95, interactive: false }).addTo(lineLayer); run = [run[run.length - 1]]; col = c; }
+      run.push([seg[i].lat, seg[i].lon]);
+    }
+    L.polyline(run, { color: col, weight: 4, opacity: .95, interactive: false }).addTo(lineLayer);
+  }
+  const first = tr[0], last = tr[tr.length - 1];
+  L.circleMarker([first.lat, first.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#4ADE80', fillOpacity: 1, interactive: false }).bindTooltip('出発').addTo(lineLayer);
+  L.circleMarker([last.lat, last.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#F87171', fillOpacity: 1, interactive: false }).addTo(lineLayer);
+  if (fit) {
+    const b = L.latLngBounds(tr.map(p => [p.lat, p.lon]));
+    map.invalidateSize();
+    map.fitBounds(b, { padding: [24, 24], maxZoom: 15 });
+  }
+  placeMarker();
+}
+function placeMarker() {
+  const p = cursorPoint();
+  if (!hasLeaflet) { drawFallback(); return; }
+  if (!map) return;
+  if (!p) { if (marker) { lineLayer.removeLayer(marker); marker = null; } return; }
+  if (!marker) marker = L.circleMarker([p.lat, p.lon], { radius: 8, color: '#fff', weight: 3, fillColor: '#3987E5', fillOpacity: 1, interactive: false }).addTo(lineLayer);
+  else marker.setLatLng([p.lat, p.lon]);
+  marker.bringToFront();
+}
+/* Leaflet が読めない（ネットが無い）ときの代わり：暗い背景に道だけ */
+function drawFallback() {
+  const cv = $('fallback'); cv.classList.remove('hidden'); $('credit').classList.add('hidden');
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = Math.max(1, r.width * dpr); cv.height = Math.max(1, r.height * dpr);
+  const c = cv.getContext('2d'); c.scale(dpr, dpr);
+  c.fillStyle = '#1a1e24'; c.fillRect(0, 0, r.width, r.height);
+  c.fillStyle = '#9AA3AE'; c.font = '12px sans-serif';
+  c.fillText('地図を読めませんでした（ネットが無いかもしれません）。', 10, 16);
+  c.fillText('道だけを描いています。', 10, 32);
+  const tr = cur ? cur.d.track : [];
+  if (!tr.length) return;
+  let la0 = Infinity, la1 = -Infinity, lo0 = Infinity, lo1 = -Infinity;
+  for (const p of tr) { la0 = Math.min(la0, p.lat); la1 = Math.max(la1, p.lat); lo0 = Math.min(lo0, p.lon); lo1 = Math.max(lo1, p.lon); }
+  const kx = Math.cos((la0 + la1) / 2 * Math.PI / 180);
+  const w = Math.max((lo1 - lo0) * kx, 1e-5), h = Math.max(la1 - la0, 1e-5), pad = 30;
+  const s = Math.min((r.width - 2 * pad) / w, (r.height - 2 * pad - 36) / h);
+  const ox = (r.width - w * s) / 2, oy = (r.height + 36 - h * s) / 2;
+  const P = p => [ox + (p.lon - lo0) * kx * s, oy + (la1 - p.lat) * s];
+  c.lineWidth = 3; c.lineCap = 'round';
+  for (const seg of cur.segs) for (let i = 1; i < seg.length; i++) {
+    c.strokeStyle = pointColor(seg[i]); c.beginPath(); c.moveTo(...P(seg[i - 1])); c.lineTo(...P(seg[i])); c.stroke();
+  }
+  const end = (q, col) => { const [x, y] = P(q); c.fillStyle = col; c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 6, 0, 7); c.fill(); c.stroke(); };
+  end(tr[0], '#4ADE80'); end(tr[tr.length - 1], '#F87171');
+  const p = cursorPoint();
+  if (p) { const [x, y] = P(p); c.fillStyle = '#3987E5'; c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill(); c.stroke(); }
+  fbProj = P;
+}
+let fbProj = null;
+$('fallback').addEventListener('click', e => {
+  if (!fbProj || !cur) return;
+  const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  let best = null, bd = 1e18;
+  for (const p of cur.d.track) { const [qx, qy] = fbProj(p); const dd = (qx - x) ** 2 + (qy - y) ** 2; if (dd < bd) { bd = dd; best = p; } }
+  if (best && bd <= 30 * 30) setCursor(best.t, false);
+});
+
+/* ---- カーソル ---- */
+function nearest(arr, t) {
+  if (!arr.length) return null;
+  let lo = 0, hi = arr.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m].t < t) lo = m + 1; else hi = m; }
+  if (lo > 0 && Math.abs(arr[lo - 1].t - t) <= Math.abs(arr[lo].t - t)) lo--;
+  return arr[lo];
+}
+/* カーソルの時刻に近い道の点（3 分より離れていれば無し＝自宅か記録なし） */
+function cursorPoint() {
+  if (!cur || cursorT === null) return null;
+  const p = nearest(cur.d.track, cursorT);
+  return p && Math.abs(p.t - cursorT) <= 180 ? p : null;
+}
+function setCursor(t, fromGraph) {
+  cursorT = t;
+  placeMarker();
+  drawGraph();
+  updateReadout();
+  const p = cursorPoint();
+  if (p && hasLeaflet && map && fromGraph && !map.getBounds().pad(-0.05).contains([p.lat, p.lon])) map.panTo([p.lat, p.lon], { animate: false });
+}
+function updateReadout() {
+  const f = (v, u, d = 0) => v === null || v === undefined ? '--' : `${v.toFixed(d)} ${u}`;
+  if (!cur || cursorT === null) { ['r-t', 'r-sp', 'r-soc', 'r-gen', 'r-load'].forEach(id => $(id).textContent = '--'); $('r-t').textContent = 'グラフか線を押す'; return; }
+  const p = cursorPoint();
+  const s = nearest(cur.ser, cursorT);
+  const sv = s && Math.abs(s.t - cursorT) <= SER_GAP_S ? s : null;
+  const src = p && (!sv || Math.abs(p.t - cursorT) <= Math.abs(sv.t - cursorT)) ? p : sv;
+  $('r-t').textContent = fmtClock(src ? src.t : cursorT);
+  $('r-sp').textContent = p ? f(p.sp, 'km/h') : '位置なし';
+  $('r-soc').textContent = f(src && src.soc, '%');
+  $('r-gen').textContent = f(src && src.gen, 'W');
+  $('r-load').textContent = f(src && src.load, 'W');
+}
+
+/* ---- グラフ（canvas） ---- */
+let gx = null;   // 時刻 ↔ x の写し
+function niceMax(v) { if (v <= 0) return 100; const e = 10 ** Math.floor(Math.log10(v)); for (const m of [1, 2, 2.5, 5, 10]) if (m * e >= v) return m * e; return 10 * e; }
+function drawGraph() {
+  const cv = $('graph'); if (!cur) return;
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (r.width < 10) return;
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  const c = cv.getContext('2d'); c.scale(dpr, dpr);
+  const W = r.width, H = r.height, L0 = 34, R0 = 44, T0 = 8, B0 = 36;
+  const pw = W - L0 - R0, ph = H - T0 - B0;
+  let t0 = cur.t0, t1 = cur.t1;
+  t0 = Math.floor(t0 / 3600) * 3600; t1 = Math.ceil(t1 / 3600) * 3600; if (t1 - t0 < 3600) t1 = t0 + 3600;
+  const X = t => L0 + (t - t0) / (t1 - t0) * pw;
+  gx = { t0, t1, L0, pw };
+  let wmax = 0; for (const p of cur.ser) { if (p.gen !== null) wmax = Math.max(wmax, p.gen); if (p.load !== null) wmax = Math.max(wmax, p.load); }
+  wmax = niceMax(wmax * 1.05);
+  const Ys = v => T0 + ph * (1 - v / 100), Yw = v => T0 + ph * (1 - v / wmax);
+  c.clearRect(0, 0, W, H);
+  c.font = '11px -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif'; c.textBaseline = 'middle';
+  // 横の目盛り
+  for (let i = 0; i <= 4; i++) {
+    const y = T0 + ph * i / 4;
+    c.strokeStyle = '#22262D'; c.lineWidth = 1; c.beginPath(); c.moveTo(L0, y + .5); c.lineTo(L0 + pw, y + .5); c.stroke();
+    c.fillStyle = '#2DD4BF'; c.textAlign = 'right'; c.fillText(String(100 - 25 * i), L0 - 5, y);
+    c.fillStyle = '#9AA3AE'; c.textAlign = 'left'; c.fillText(String(Math.round(wmax * (1 - i / 4))), L0 + pw + 5, y);
+  }
+  // 縦の目盛り（時刻）
+  const span = (t1 - t0) / 3600, step = span <= 4 ? 1 : span <= 8 ? 2 : span <= 14 ? 3 : 6;
+  c.textAlign = 'center'; c.fillStyle = '#9AA3AE';
+  const b0 = new Date(t0 * 1000); b0.setHours(0, 0, 0, 0);
+  for (let t = t0; t <= t1; t += 3600) {
+    const h = Math.round((t - b0.getTime() / 1000) / 3600);   // 翌日の 0 時は「24時」
+    if (h % step) continue;
+    const x = X(t);
+    c.strokeStyle = '#22262D'; c.beginPath(); c.moveTo(x + .5, T0); c.lineTo(x + .5, T0 + ph); c.stroke();
+    c.fillText(`${h}時`, x, H - 9);
+  }
+  // 下の帯：走行中／停車中（自宅の外）
+  const by = T0 + ph + 5;
+  const tr = cur.d.track;
+  for (let i = 1; i < tr.length; i++) {
+    const a = tr[i - 1], b = tr[i]; if (b.t - a.t > GAP_S) continue;
+    c.fillStyle = b.mv ? '#3987E5' : '#6B7280';
+    c.fillRect(X(a.t), by, Math.max(1, X(b.t) - X(a.t)), 6);
+  }
+  // 線
+  const line = (key, Y, col) => {
+    c.strokeStyle = col; c.lineWidth = 1.8; c.lineJoin = 'round'; c.beginPath();
+    let pen = false, prev = null;
+    for (const p of cur.ser) {
+      const v = p[key];
+      if (v === null || (prev && p.t - prev.t > SER_GAP_S)) pen = false;
+      if (v !== null) { const x = X(p.t), y = Y(v); if (pen) c.lineTo(x, y); else c.moveTo(x, y); pen = true; }
+      prev = p;
+    }
+    c.stroke();
+  };
+  c.save(); c.beginPath(); c.rect(L0, T0 - 2, pw, ph + 4); c.clip();
+  line('load', Yw, '#F87171');
+  line('gen', Yw, '#4ADE80');
+  line('soc', Ys, '#2DD4BF');
+  c.restore();
+  if (!cur.ser.length) { c.fillStyle = '#9AA3AE'; c.textAlign = 'center'; c.fillText('電池・発電の値がありません', L0 + pw / 2, T0 + ph / 2); }
+  // カーソル
+  if (cursorT !== null) {
+    const x = X(cursorT);
+    c.strokeStyle = '#E8EAED'; c.lineWidth = 1; c.setLineDash([4, 3]); c.beginPath(); c.moveTo(x + .5, T0); c.lineTo(x + .5, T0 + ph + 11); c.stroke(); c.setLineDash([]);
+    const s = nearest(cur.ser, cursorT);
+    if (s && Math.abs(s.t - cursorT) <= SER_GAP_S) {
+      const dot = (v, Y, col) => { if (v === null) return; c.fillStyle = col; c.beginPath(); c.arc(X(s.t), Y(v), 4, 0, 7); c.fill(); };
+      dot(s.load, Yw, '#F87171'); dot(s.gen, Yw, '#4ADE80'); dot(s.soc, Ys, '#2DD4BF');
+    }
+  }
+}
+function graphPick(e) {
+  if (!gx || !cur) return;
+  const r = $('graph').getBoundingClientRect();
+  const f = Math.max(0, Math.min(1, (e.clientX - r.left - gx.L0) / gx.pw));
+  setCursor(gx.t0 + f * (gx.t1 - gx.t0), true);
+}
+let dragging = false;
+$('graph').addEventListener('pointerdown', e => { dragging = true; graphPick(e); });
+$('graph').addEventListener('pointermove', e => { if (dragging || e.pointerType === 'mouse' && e.buttons) graphPick(e); });
+window.addEventListener('pointerup', () => dragging = false);
+window.addEventListener('pointercancel', () => dragging = false);
+
+/* ---- GPX ---- */
+function esc(s) { return String(s).replace(/[<>&"]/g, ch => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[ch])); }
+function makeGpx(st) {
+  const v = (x, d) => x === null || x === undefined ? null : x.toFixed(d);
+  let o = '<?xml version="1.0" encoding="UTF-8"?>\n'
+    + '<gpx version="1.1" creator="VanMon track.html" xmlns="http://www.topografix.com/GPX/1/1"'
+    + ' xmlns:vanmon="https://pomesukelab.github.io/Vanmon/gpx/1">\n'
+    + `<metadata><name>${esc('VanMon ' + keyLabel(st.key))}</name><time>${new Date(st.d.track[0].t * 1000).toISOString()}</time></metadata>\n`
+    + `<trk><name>${esc('VanMon ' + st.key)}</name>\n`;
+  for (const seg of st.segs) {
+    o += '<trkseg>\n';
+    for (const p of seg) {
+      o += `<trkpt lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}"><time>${new Date(p.t * 1000).toISOString()}</time>`;
+      const ex = [['speed_kmh', v(p.sp, 1)], ['soc_pct', v(p.soc, 1)], ['gen_W', v(p.gen, 0)], ['load_W', v(p.load, 0)]].filter(x => x[1] !== null);
+      if (ex.length) o += '<extensions>' + ex.map(([k, x]) => `<vanmon:${k}>${x}</vanmon:${k}>`).join('') + '</extensions>';
+      o += '</trkpt>\n';
+    }
+    o += '</trkseg>\n';
+  }
+  return o + '</trk>\n</gpx>\n';
+}
+$('gpx').onclick = () => {
+  if (!cur || !cur.d.track.length) return;
+  const blob = new Blob([makeGpx(cur)], { type: 'application/gpx+xml' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `vanmon_${cur.key}.gpx`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+};
+
+/* ---- 操作 ---- */
+$('files').addEventListener('change', e => { loadFiles(e.target.files); e.target.value = ''; });
+$('dir').addEventListener('change', e => { loadFiles(e.target.files); e.target.value = ''; });
+// iPhone・iPad ではフォルダーの選択が使えないので、パソコンのときだけ出す
+if ('webkitdirectory' in document.createElement('input') && !/iPhone|iPad|iPod|Android/.test(navigator.userAgent)) $('dirlbl').classList.remove('hidden');
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) loadFiles(e.dataTransfer.files); });
+for (const b of $('cmode').children) b.onclick = () => {
+  colorMode = b.dataset.m;
+  for (const x of $('cmode').children) x.classList.toggle('on', x === b);
+  drawMap(false);
+};
+let rzT = 0;
+window.addEventListener('resize', () => { clearTimeout(rzT); rzT = setTimeout(() => { if (!cur) return; if (map) map.invalidateSize(); drawGraph(); if (!hasLeaflet) drawFallback(); }, 150); });
+
+/* ---- ?demo：作り物の 2 日分（本物の位置ではない、海の上の架空の道） ---- */
+function demo() {
+  const out = []; const pad = n => String(n).padStart(2, '0');
+  const ts = (d, s) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+  for (let k = 1; k >= 0; k--) {
+    const d = new Date(); d.setDate(d.getDate() - k);
+    let tr = 'time,lat,lon,speed_kmh,soc_pct,gen_W,load_W\n', gr = 'time,cell_max_C,dcc_C,gen_W,load_W,cabin_C,out_C,soc_pct\n';
+    let lat = 34.0 + k * .2, lon = 139.0, soc = 80;
+    for (let s = 6 * 3600; s < 20 * 3600; s += 60) {
+      const sun = Math.max(0, Math.sin((s / 3600 - 6) / 12 * Math.PI)) * 380;
+      soc = Math.max(5, Math.min(100, soc + (sun - 60) / 6000));
+      gr += `${ts(d, s).slice(0, 16)},25,30,${sun.toFixed(1)},60.0,20,10,${soc.toFixed(1)}\n`;
+    }
+    soc = 80;
+    for (let s = 9 * 3600; s < 16 * 3600;) {
+      const mov = (s / 600 | 0) % 4 !== 3;
+      const sp = mov ? 40 + 30 * Math.sin(s / 900) : 0;
+      lat += mov ? sp / 3600 * 5 / 111 * Math.cos(s / 2000) : 0; lon += mov ? sp / 3600 * 5 / 92 * Math.sin(s / 2000 + 1) : 0;
+      const sun = Math.max(0, Math.sin((s / 3600 - 6) / 12 * Math.PI)) * 380;
+      tr += `${ts(d, s)},${lat.toFixed(6)},${lon.toFixed(6)},${sp.toFixed(1)},${(80 - (s - 32400) / 2000).toFixed(1)},${sun.toFixed(0)},${mov ? 90 : 40}\n`;
+      s += mov ? 5 : 60;
+    }
+    out.push(new File([tr], `t${k}.csv`), new File([gr], `g${k}.csv`));
+  }
+  loadFiles(out);
+}
+if (/[?&]demo\b/.test(location.search)) demo();
+updateLegend();
+</script>
+</body>
+</html>
