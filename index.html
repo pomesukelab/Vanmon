@@ -11,8 +11,10 @@
   VanMon のウェブアプリ（iPhone の Bluefy などの Web Bluetooth で本体とつなぐ）。0.6.0 から本体と同じ画面にした。
   本体のファーム：main/ble_app.c（GATT）、main/phone_json.c（ページの JSON の並び）。
   ページの読み方：命令の口に {"c":"pg","a":k} を書いてから状態の口を読む（k = 1 ホーム、2 電池、3 充電器、4 車内と機器、
-  5 ラジオ、6〜8 ラジオの局の一覧）。ラジオの命令は {"c":"radio","a":局}（-1 で止める）と {"c":"rvol","a":0..100}（0.6.3 から）。
+  5 ラジオ、6〜9 ラジオの局の一覧、10 設定、11 Wi-Fi・天気・避難場所、12〜13 アラーム、14〜17 声の一覧）。ラジオの命令は {"c":"radio","a":局}（-1 で止める）と {"c":"rvol","a":0..100}（0.6.3 から）。
   0.6.3 より前のファームはページ 5〜8 の切り替えを断り、ラジオの命令に「不明な命令です」と返すので、「ファームの更新が要ります」と出す。
+  本体の設定（0.6.8 から）：設定のページの折りたたみの節。命令の表は main/phone_cmd.h。ページ 10 以降は節を開いている間だけ読む。
+  0.6.7 以前のファームには「本体を 0.6.8 以上にすると、ここで設定を変えられます」と出す。
   0.6.0 より前のファームはページを知らないので、前からの状態の JSON（k = 0）だけで出せる所を出す。
   色は本体の vm_ui_priv.h の C_* と同じ。URL の後ろに ?demo を付けると、本体のデモの値で画面だけ見られる。
 -->
@@ -177,6 +179,40 @@
   .devs td { padding:6px 2px; font-size:14px; border-top:1px solid var(--line); }
   .devs td:last-child { text-align:right; }
   .p { margin:6px 0; color:var(--text2); font-size:14px; }
+
+  /* 本体の設定（折りたたみの節。0.6.8） */
+  .sec { padding:0; margin-top:8px; }
+  .sech { width:100%; background:transparent; display:flex; align-items:center; gap:8px; padding:14px 12px; font-size:16px; font-weight:600; text-align:left; }
+  .sech span { flex:1; }
+  .sech::after { content:"›"; color:var(--dim); font-size:22px; line-height:1; transition:transform .15s; }
+  .sech[aria-expanded="true"]::after { transform:rotate(90deg); }
+  .secb { padding:0 12px 12px; }
+  .setr { display:flex; align-items:center; gap:10px; min-height:46px; border-top:1px solid var(--line); padding:5px 0; }
+  .setr > .l { flex:1; min-width:0; font-size:15px; color:var(--text2); overflow-wrap:anywhere; }
+  .setr > .rv { font-size:15px; font-weight:600; text-align:right; }
+  .setr .sw { cursor:pointer; padding:0; }
+  .setc { border-top:1px solid var(--line); padding:9px 0; }
+  .setc .l { display:flex; justify-content:space-between; font-size:15px; color:var(--text2); margin-bottom:7px; }
+  .setc .l b { color:var(--text); font-weight:600; }
+  .setc .seg { margin:0; gap:6px; } .setc .seg button { padding:10px 2px; font-size:14px; }
+  .sec select, #aled input { background:var(--btn); color:var(--text); border:1px solid var(--border); border-radius:9px; font:inherit; font-size:16px;
+                padding:9px 10px; max-width:62vw; min-height:42px; }
+  .sec input.ti { width:100%; background:var(--btn); color:var(--text); border:1px solid var(--border); border-radius:9px; font:inherit; font-size:16px; padding:10px; min-height:44px; }
+  .sec select:disabled, .sec input:disabled, .sec .sw:disabled, .seg button:disabled { opacity:.4; }
+  .sec input[type=range] { width:100%; height:34px; margin:0; accent-color:var(--blue); color-scheme:dark; touch-action:pan-y; }
+  .setb { display:flex; gap:8px; flex-wrap:wrap; padding:9px 0 3px; }
+  .setb .btn { padding:11px 14px; font-size:15px; }
+  .btn.warnb { background:var(--orange); } .btn.del { background:#3A1D1D; color:#FCA5A5; }
+  .alrow { display:flex; align-items:center; gap:10px; border-top:1px solid var(--line); padding:7px 0; }
+  .alrow .al { flex:1; min-width:0; display:flex; align-items:center; gap:12px; background:transparent; text-align:left; padding:3px 0; }
+  .alrow .t { font-size:28px; font-weight:700; min-width:82px; } .alrow.off .t { color:var(--dim); }
+  .alrow .d { min-width:0; } .alrow .d div { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .alrow .d .n { color:var(--muted); font-size:13px; }
+  #aled .wd { display:grid; grid-template-columns:repeat(7, 1fr); gap:5px; margin:12px 0 8px; }
+  #aled .wd button, #aled .ch button { background:var(--btn); border-radius:9px; padding:11px 0; font-size:15px; }
+  #aled .wd button.on { background:var(--blue); color:#fff; }
+  #aled .ch { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; } #aled .ch button { padding:8px 11px; font-size:14px; color:var(--text2); }
+  #aled input { width:100%; max-width:none; } #aled input[type=time] { font-size:30px; font-weight:700; text-align:center; color-scheme:dark; }
 
   /* 確認の画面（本体の dlg と同じ） */
   dialog { background:var(--dialog); color:var(--text); border:1px solid var(--border); border-radius:14px; padding:18px; width:min(92vw, 420px); }
@@ -431,6 +467,99 @@
       <p class="p warnc hidden" id="legacy-note">本体のファームが 0.6.0 より前なので、出せる値が少なくなっています。本体を新しくすると、本体と同じ画面がすべて出ます。</p>
     </div>
     <div class="gap"></div>
+    <!-- 本体の設定（0.6.8。命令の表は main/phone_cmd.h） -->
+    <div id="cfg">
+    <div class="k" style="margin:10px 4px 0">本体の設定</div>
+    <div class="card sec" data-sec="home">
+      <button class="sech" aria-expanded="false"><span>自宅</span></button>
+      <div class="secb hidden"><p class="p" data-msg></p><div class="hidden" data-ctl>
+        <div class="setr"><span class="l">自宅</span><span class="rv" id="hm-st">--</span></div>
+        <div class="setr"><span class="l">GPS</span><span class="rv" id="hm-gps">--</span></div>
+        <div class="setb"><button class="btn" id="hm-set">今の場所を自宅にする</button><button class="btn sub" id="hm-del">自宅を消す</button></div>
+        <p class="note">自宅の近く（半径 300 m）では走行記録を残しません。自宅の場所は本体の中だけに置き、このアプリにも送りません。</p>
+      </div></div>
+    </div>
+    <div class="card sec" data-sec="scr">
+      <button class="sech" aria-expanded="false"><span>画面</span></button>
+      <div class="secb hidden"><p class="p" data-msg></p><div class="hidden" data-ctl>
+        <div class="setr"><span class="l">暗くするまで</span><select data-sel="scr0" aria-label="暗くするまで"></select></div>
+        <div class="setr"><span class="l">待機画面まで</span><select data-sel="scr1" aria-label="待機画面まで"></select></div>
+        <div class="setc"><div class="l"><span>暗いときの明るさ</span><b class="num" data-lbl="scr2">--</b></div><input type="range" data-rng="scr2" min="5" max="100" step="5" aria-label="暗いときの明るさ"></div>
+        <div class="setc"><div class="l"><span>待機画面の明るさ</span><b class="num" data-lbl="scr3">--</b></div><input type="range" data-rng="scr3" min="0" max="100" step="5" aria-label="待機画面の明るさ"></div>
+      </div></div>
+    </div>
+    <div class="card sec" data-sec="snd">
+      <button class="sech" aria-expanded="false"><span>音</span></button>
+      <div class="secb hidden"><p class="p" data-msg></p><div class="hidden" data-ctl>
+        <div class="setc"><div class="l"><span>通知の音量</span><b class="num" data-lbl="vol">--</b></div><input type="range" data-rng="vol" min="0" max="100" step="10" aria-label="通知の音量"></div>
+        <div class="setb"><button class="btn sub" id="sn-test">音を試す</button></div>
+        <div class="setr"><span class="l">鳴らさない時間（はじめ）</span><select data-sel="qf" aria-label="鳴らさない時間（はじめ）"></select></div>
+        <div class="setr"><span class="l">鳴らさない時間（おわり）</span><select data-sel="qt" aria-label="鳴らさない時間（おわり）"></select></div>
+        <p class="note">鳴らさない時間は、雨などのお知らせを画面だけで出します。アラームと防災の強い知らせは鳴ります。</p>
+      </div></div>
+    </div>
+    <div class="card sec" data-sec="al">
+      <button class="sech" aria-expanded="false"><span>アラーム</span></button>
+      <div class="secb hidden"><p class="p" data-msg></p><div class="hidden" data-ctl>
+        <p class="p" id="al-note"></p>
+        <div id="al-list"></div>
+        <div class="setb"><button class="btn sub" id="al-add">アラームを追加</button></div>
+        <div class="setc"><div class="l"><span>アラームの音量</span><b class="num" data-lbl="avol">--</b></div><input type="range" data-rng="avol" min="0" max="100" step="10" aria-label="アラームの音量"></div>
+        <p class="note">消音中や鳴らさない時間でも、この音量で鳴ります。</p>
+      </div></div>
+    </div>
+    <div class="card sec" data-sec="ai">
+      <button class="sech" aria-expanded="false"><span>声と AI</span></button>
+      <div class="secb hidden"><p class="p" data-msg></p><div class="hidden" data-ctl>
+        <div class="setr"><span class="l">呼びかけで話す</span><button class="sw" data-sw="ww" role="switch" aria-label="呼びかけで話す"><i></i></button></div>
+        <div class="setc"><div class="l">聞き分け</div><div class="seg" data-seg="wwc"><button data-v="1">クラウド</button><button data-v="0">本体だけ</button></div></div>
+        <p class="note" id="ai-ww" style="margin:0 0 8px"></p>
+        <div class="setr"><span class="l">返事を読み上げる</span><button class="sw" data-sw="tts" role="switch" aria-label="返事を読み上げる"><i></i></button></div>
+        <div class="setr"><span class="l">声</span><select data-sel="voice" aria-label="声"></select></div>
+        <div class="setc"><div class="l">話す速さ</div><div class="seg" data-seg="pace"><button data-v="0">少しゆっくり</button><button data-v="1">ふつう</button><button data-v="2">少し速め</button></div></div>
+        <div class="setb"><button class="btn sub" id="ai-say">この声で試しに聞く</button></div>
+        <p class="note" id="ai-key" style="margin:4px 0 8px"></p>
+        <div class="setc"><div class="l">モデル</div><div class="seg" data-seg="model"><button data-v="0">Opus 5.5</button><button data-v="1">Sonnet 5.5</button><button data-v="2">Haiku 5.5</button></div></div>
+        <div class="setc"><div class="l">考える深さ</div><div class="seg" data-seg="effort"><button data-v="0">速い</button><button data-v="1">標準</button><button data-v="2">じっくり</button></div></div>
+      </div></div>
+    </div>
+    <div class="card sec" data-sec="gps">
+      <button class="sech" aria-expanded="false"><span>GPS とラジオ</span></button>
+      <div class="secb hidden"><p class="p" data-msg></p><div class="hidden" data-ctl>
+        <div class="setr"><span class="l">GPS を車向けにする</span><button class="sw" data-sw="gps0" role="switch" aria-label="GPS を車向けにする"><i></i></button></div>
+        <div class="setr"><span class="l">GPS の赤いランプを点ける</span><button class="sw" data-sw="gps1" role="switch" aria-label="GPS の赤いランプを点ける"><i></i></button></div>
+        <div class="setr"><span class="l">NHK の地域</span><select data-sel="area" aria-label="NHK の地域"></select></div>
+        <p class="note">車向けを切ると、GPS の初めからの型（持ち歩き向け）に戻します。赤いランプは、位置が取れると 1 秒ごとに点滅します。</p>
+      </div></div>
+    </div>
+    <div class="card sec" data-sec="tt">
+      <button class="sech" aria-expanded="false"><span>TimeTree</span></button>
+      <div class="secb hidden"><p class="p" data-msg></p><div class="hidden" data-ctl>
+        <div class="setc"><div class="l"><span>状態</span><b id="tt-st">--</b></div><div class="info" id="tt-info" style="white-space:pre-line"></div></div>
+        <div class="setb" id="tt-act"><button class="btn sub" id="tt-now">今すぐ読み直す</button><button class="btn sub" id="tt-del">登録を消す</button></div>
+        <div class="setc"><div class="l"><label for="tt-mail">メールアドレス</label></div><input class="ti" type="email" id="tt-mail" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+        <div class="setc"><div class="l"><label for="tt-pass">パスワード</label></div><input class="ti" type="password" id="tt-pass" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+        <p class="p" id="tt-err" style="margin:0" role="status"></p>
+        <div class="setb"><button class="btn" id="tt-set">登録して確かめる</button><button class="btn sub hidden" id="tt-cancel">やめる</button></div>
+        <p class="note">今日と明日の予定を、本体の待機画面のお知らせ欄に出します。メールアドレスとパスワードは本体の中にだけ置き、このアプリには残しません。</p>
+        <p class="note">Apple・Google・LINE などでログインしている場合は、TimeTree のアプリでメールアドレスとパスワードの登録が必要です。TimeTree の非公式の口を使うので、急に使えなくなることがあります。</p>
+      </div></div>
+    </div>
+    <div class="card sec" data-sec="etc">
+      <button class="sech" aria-expanded="false"><span>そのほか</span></button>
+      <div class="secb hidden"><p class="p" data-msg></p><div class="hidden" data-ctl>
+        <div class="setr"><span class="l">天気<br><span class="note" id="et-wx"></span></span><button class="btn sub" id="et-wxb" style="padding:10px 14px;font-size:15px">更新</button></div>
+        <div class="setc"><div class="l"><span>避難場所のデータ</span></div><div class="info" id="et-ev"></div>
+          <div class="bar hidden" id="et-evp"><div></div></div>
+          <div class="setb"><button class="btn sub" id="et-evb">取り込む</button></div></div>
+        <div class="setc"><div class="l"><span>先につなぐ Wi-Fi</span></div><div id="et-wifi"></div><div class="setb"><button class="btn sub" id="et-wfb">優先を入れ替え</button></div></div>
+        <div class="setr"><span class="l">Wi-Fi モニター</span><button class="sw" data-sw="mon" role="switch" aria-label="Wi-Fi モニター"><i></i></button></div>
+        <p class="note">Wi-Fi モニターは、同じ Wi-Fi の PC から本体の状態とログを見たり、本体を更新したりするときに使います。</p>
+      </div></div>
+    </div>
+    <p class="note" style="margin:8px 4px 0">Wi-Fi の登録と削除、API キー、機器と iPhone の登録と解除、手で入れる場所、SD からの更新は、本体の画面でだけできます。</p>
+    </div>
+    <div class="gap"></div>
     <div class="card">
       <div style="font-size:16px;font-weight:600;margin-bottom:6px">このアプリ</div>
       <div class="invrow tap0" id="opt-auto-row"><span>開いたら自動で接続</span><span class="sw" id="opt-auto"><i></i></span></div>
@@ -467,6 +596,18 @@
   <h2 id="c-title"></h2>
   <div class="b" id="c-body"></div>
   <div class="btns"><button class="btn sub" id="c-cancel">キャンセル</button><button class="btn" id="c-ok">実行</button></div>
+</dialog>
+<!-- アラームの追加と変更（本体の編集画面と同じ項目） -->
+<dialog id="aled">
+  <h2 id="ae-title"></h2>
+  <input type="time" id="ae-time" aria-label="時刻">
+  <div class="wd" id="ae-wd"></div>
+  <div class="ch" id="ae-pre"><button data-d="127">毎日</button><button data-d="62">平日</button><button data-d="65">土日</button><button data-d="0">1回だけ</button></div>
+  <div class="info" id="ae-days"></div>
+  <input type="text" id="ae-name" placeholder="名前（なくてもよい）" autocomplete="off" aria-label="名前" style="margin-top:10px">
+  <div class="ch" id="ae-nm"><button>起床</button><button>出発</button><button>休憩</button></div>
+  <p class="p alarmc" id="ae-err" style="min-height:20px"></p>
+  <div class="btns" style="margin-top:6px"><button class="btn del" id="ae-del" style="margin-right:auto">削除</button><button class="btn sub" id="ae-cancel">やめる</button><button class="btn" id="ae-save">保存</button></div>
 </dialog>
 <div id="toast"></div>
 <!-- 画面を暗くしない：Wake Lock が使えないときの代わり（無音の黒い動画を見えない大きさで流し続ける） -->
@@ -691,6 +832,7 @@ async function openGattBody(manual, gen) {
   // 起動直後）が返る。これを古いファームと取り違えないよう、1.5 秒おきに 4 回まで読み直す。それでも「まだ」なら
   // 古いファームとはせず、2 秒ごとの読み取りに任せる（12-21 の点検）
   legacy = false; radioOld = false; radioFails = 0; rlistN = -1; rplayLocal = null;
+  cfgReset();
   // 読み取りが例外で失敗しても、すぐには古いファームと決めない：つながっていれば 1.5 秒おいて 2 回まで読み直し、
   // それでも読めなければ最初の読み取り v0 の形で決める（12-21 の点検：一時的な失敗で新しいファームを古いと取り違えた）
   let fails = 0;
@@ -734,6 +876,7 @@ function onDisconnected(ev) {
   // 送った直後に切れると、本体が書いた後のこともある：結果が分からないと伝える
   for (const r of pending.values()) r({ ok: false, msg: '切断されました（書けたかは、つなぎ直して「いま」の値で確かめてください）' });
   pending.clear();
+  cfgReset();
   setLink('切断', 'err');
   show('btn-connect', true); show('btn-disconnect', false); show('btn-demo', true);
   if (!userClosed && device && everRead) scheduleRetry();
@@ -874,6 +1017,7 @@ async function poll() {
       const k = NEED[page];
       if (k === PG.radio) await pollRadio();
       else if (k) { const p = await readPage(k); if (p && !pageWait(p)) D[KEY[k]] = p; }
+      if ((page === 'set' && openSecs.size) || ttWait) await pollCfg();
     }
     showErr('');
     render();
@@ -1037,6 +1181,7 @@ function render() {
   txt('ptitle', page === 'chg' && solar ? 'ソーラー' : TITLE[page]);
   const h = D.home;
   renderSet();
+  renderCfg();
   renderRadio();                                        // 接続していない間も「接続していません」を出す
   if (!h) return;
   const [socWarn, co2Warn, co2Alarm, btWarn, btAlarm, dtWarn, dtAlarm] = h.th || [20, 1000, 1500, 45, 55, 70, 80];
@@ -1274,6 +1419,492 @@ function renderSet() {
   }).join('');
 }
 
+// ---------- 本体の設定（0.6.8。命令の表は main/phone_cmd.h、ページの並びは main/phone_json.c の 0010〜） ----------
+const PC = { set: 10, other: 11, alarm: 12, voice: 14, tt: 18 }, N_PC_ALARM = 2, N_PC_VOICE = 4;   // main/ble_app.h の BLE_APP_PG_SET〜
+const CFG_VER = 6008;                                   // 0.6.8
+const DIM_S = [0, 10, 15, 20, 30, 45, 60, 120, 300], STANDBY_S = [0, 30, 40, 60, 120, 300, 600, 1800];   // 本体の VM_DIM_CHOICES・VM_STANDBY_CHOICES
+const WD = ['日', '月', '火', '水', '木', '金', '土'];
+const NAME_MAX = 31;                                    // アラームの名前のバイト数（本体の vm_alarm_t の label）
+let C = null, CO = null, CA = null, CV = null, CT = null;   // 最後に読めたページ：設定、そのほか、アラーム、声の一覧、TimeTree
+let cfgOld = false, cfgOldAt = 0, cfgFails = 0;
+const openSecs = new Set();                             // 開いている節
+const hold = new Map();                                 // 操作中・送っている欄：欄の名前 -> { v, sent, t }。読み取りの結果より先に見せる
+let touching = null;                                    // いま指で動かしているつまみ
+let cfgQ = Promise.resolve();                           // 設定の命令は 1 つずつ、結果を待ってから次を送る（本体の待ち行列は 4 つ）
+const busy = new Set();                                 // 結果を待っている動作のボタン
+
+function cfgReset() {
+  C = CO = CA = CV = CT = null; ttWait = false; $('tt-pass').value = ''; cfgOld = false; cfgOldAt = 0; cfgFails = 0; touching = null;
+  for (const h of hold.values()) clearTimeout(h.t);
+  hold.clear();
+}
+const verNum = v => { const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v || ''); return m ? +m[1] * 1e6 + +m[2] * 1e3 + +m[3] : null; };
+// 接続中で、版が 0.6.8 より前と分かっているか、ページの切り替えを断られ続けた
+function cfgIsOld() {
+  if (demo) return false;
+  const n = verNum(D.home && D.home.v);
+  return legacy || (n !== null && n < CFG_VER) || cfgOld;
+}
+
+// 設定のページを読む（節が開いている間の 2 秒ごとと、変えた直後）。版が分からないときだけ、断られるのが 3 回続いたら古いファームとみて、
+// その後も 1 分に 1 回は試す
+async function pollCfg() {
+  if (demo || !chStat) return;
+  const n = verNum(D.home && D.home.v);
+  if (legacy || (n !== null && n < CFG_VER)) return;
+  if (cfgOld && Date.now() - cfgOldAt < 60000) return;
+  let p;
+  try { p = await readPage(PC.set); }
+  catch (e) {
+    // 版が 0.6.8 以上と分かっていれば、電波の弱さなど一時的な失敗：次の回に読む
+    if (n === null && chStat && device && device.gatt.connected && (cfgOld || ++cfgFails >= 3)) { cfgOld = true; cfgOldAt = Date.now(); }
+    return;
+  }
+  if (!p || !Array.isArray(p.s) || !Array.isArray(p.h)) return;   // まだ作っていない（{"wait":1}）ときは次の回に
+  cfgFails = 0; cfgOld = false; C = p;
+  try {
+    if (openSecs.has('etc') || hold.has('wifi')) { const q = await readPage(PC.other); if (q && Array.isArray(q.n)) CO = q; }
+    if (openSecs.has('tt') || ttWait) { const q = await readPage(PC.tt); if (q && typeof q.s === 'number') CT = q; }
+    if (openSecs.has('al')) {
+      const got = new Map(); let head = null;
+      for (let i = 0; i < N_PC_ALARM; i++) {
+        const q = await readPage(PC.alarm + i);
+        if (!q || !Array.isArray(q.a)) { head = null; break; }
+        head = q; q.a.forEach(a => got.set(a[0], a));
+      }
+      // 読んでいる間に本体の一覧が変わって数が合わないときは、前のものを残して次の回に読み直す
+      if (head && got.size === head.n) CA = { c: head.c, a: [...got.values()].sort((x, y) => x[1] - y[1] || x[0] - y[0]) };
+    }
+    if (openSecs.has('ai') && (!CV || CV.g !== p.t[1])) {     // 声の一覧は、組が変わるまで読み直さない
+      const out = [];
+      let g = p.t[1], total = -1;
+      for (let i = 0; i < N_PC_VOICE && out.length !== total; i++) {
+        const q = await readPage(PC.voice + i);
+        if (!q || !Array.isArray(q.s) || q.g !== g || q.o !== out.length) break;
+        total = q.n; out.push(...q.s);
+      }
+      if (out.length && out.length === total) CV = { g, s: out };
+    }
+  } catch (e) { console.warn('cfg', e); }               // 途中で切れた：読めた所までを出す
+}
+async function readCfg() { if (demo) demoCfgFill(); else await pollCfg(); }
+async function sendCfg(cmd) {
+  if (demo) { await new Promise(r => setTimeout(r, 250)); return demoCfgSet(cmd); }
+  const r = await send(cmd);
+  if (!r.ok && r.msg === '不明な命令です') { cfgOld = true; cfgOldAt = Date.now(); r.msg = '本体を 0.6.8 以上にすると変えられます'; }
+  if (!r.ok && r.msg === 'busy') r.msg = '本体が混んでいます。少し待ってからもう一度';
+  return r;
+}
+// 変わったが NVS に入らなかったとき（本体の phone_stored）は、成功でも長めに出す
+const cfgToast = r => { const warn = r.ok && /保存できませんでした/.test(r.msg || '');
+  toast((!r.ok ? '✗ ' : warn ? '⚠ ' : '✓ ') + (r.msg || (r.ok ? '変えました' : '変えられませんでした')), r.ok && !warn ? 2000 : 6000); };
+const inCfgQ = fn => (cfgQ = cfgQ.then(fn, fn).catch(e => { console.warn('cfg', e); }));
+
+// 欄の名前 -> 本体の値の読み方と命令
+const FIELD = {
+  vol: { get: () => C.v, cmd: v => ({ c: 'vol', a: v }) },
+  avol: { get: () => C.av, cmd: v => ({ c: 'avol', a: v }) },
+  quiet: { get: () => C.q[0] + ',' + C.q[1], cmd: v => { const [a, b] = v.split(',').map(Number); return { c: 'quiet', a, b }; } },
+  ww: { get: () => C.ww[1], cmd: v => ({ c: 'ww', on: !!v }) },
+  wwc: { get: () => C.ww[2], cmd: v => ({ c: 'wwc', on: !!v }) },
+  tts: { get: () => C.t[0], cmd: v => ({ c: 'tts', on: !!v }) },
+  voice: { get: () => C.t[1] + ':' + C.t[2], cmd: v => { const [k, a] = v.split(':').map(Number); return { c: 'voice', k, a }; } },
+  pace: { get: () => C.t[3], cmd: v => ({ c: 'pace', a: v }) },
+  model: { get: () => C.ai[0], cmd: v => ({ c: 'model', a: v }) },
+  effort: { get: () => C.ai[1], cmd: v => ({ c: 'effort', a: v }) },
+  area: { get: () => C.r[0], cmd: v => ({ c: 'area', a: v }) },
+  mon: { get: () => C.m, cmd: v => ({ c: 'mon', on: !!v }) },
+  wifi: { get: () => CO ? CO.n[2] : -1, cmd: v => ({ c: 'wifi', a: v }), slow: true },   // 本体は少し後で変える
+};
+[0, 1, 2, 3].forEach(k => { FIELD['scr' + k] = { get: () => C.s[k], cmd: v => ({ c: 'scr', k, a: v }) }; });
+[0, 1].forEach(k => { FIELD['gps' + k] = { get: () => C.g[k], cmd: v => ({ c: 'gps', k, on: !!v }) }; });
+const val = key => hold.has(key) ? hold.get(key).v : FIELD[key].get();
+
+// 欄を変える：すぐ見た目を変え、wait ms の間に続きがなければ送る。途中で値が替わったら、古いほうは送らない
+function change(key, v, wait = 0) {
+  if (!C) return;                                       // 動かしている間に切れた
+  const h0 = hold.get(key);
+  if (h0) clearTimeout(h0.t);
+  if (h0 && h0.sent && h0.v === v) return;              // 送っているところ
+  if (v === FIELD[key].get() && (!h0 || !h0.sent)) { hold.delete(key); renderCfg(); return; }   // 元の値に戻した：送らない
+  const h = { v, sent: false, t: null };
+  h.t = setTimeout(() => inCfgQ(() => runField(key, h)), wait);
+  hold.set(key, h);
+  renderCfg();
+}
+async function runField(key, h) {
+  if (hold.get(key) !== h) return;                      // もっと新しい値に替わった・切れた
+  h.sent = true;
+  let r = await sendCfg(FIELD[key].cmd(h.v));
+  await readCfg();                                      // 本体は結果より先にページを新しくしている
+  for (let i = 0; r.ok && FIELD[key].slow && i < 6 && C && FIELD[key].get() !== h.v; i++) {
+    await new Promise(s => setTimeout(s, 1000)); await readCfg();
+  }
+  if (r.ok && FIELD[key].slow && (!C || FIELD[key].get() !== h.v)) r = { ok: false, msg: '本体の値がまだ変わっていません。少し待ってから表示を確かめてください' };
+  if (hold.get(key) === h) hold.delete(key);            // 失敗なら本体の値に戻る
+  cfgToast(r);
+  render();
+}
+// 動作（音を試す・天気を更新など）と、確認してから送るもの
+function act(btn, cmd) {
+  if (busy.has(btn)) return Promise.resolve({ ok: false });
+  busy.add(btn); renderCfg();
+  return new Promise(res => inCfgQ(async () => {
+    let r = { ok: false };
+    try { r = await sendCfg(cmd); await readCfg(); } finally { busy.delete(btn); res(r); }
+    cfgToast(r); render();
+  }));
+}
+
+// ---- 表示 ----
+const secTxt = s => s === 0 ? 'しない' : s < 60 ? `${s} 秒` : `${s / 60} 分`;
+const pctTxt = { scr2: v => v + '%', scr3: v => v ? v + '%' : '消灯', vol: v => v ? v + '%' : '消音', avol: v => v ? v + '%' : '画面だけ' };
+const qs = s => document.querySelector(s);
+const hm = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+function daysTxt(d) {                                   // 本体の vm_alarm_days_text
+  if (!d) return '1回だけ'; if (d === 0x7F) return '毎日'; if (d === 0x3E) return '平日'; if (d === 0x41) return '土日';
+  return [1, 2, 3, 4, 5, 6, 0].filter(i => d >> i & 1).map(i => WD[i]).join('・');
+}
+// 選ぶ欄の中身：変わったときだけ作り直す。選んでいる最中（フォーカスがある間）は触らない
+function setSel(key, opts, v) {
+  const el = qs(`[data-sel="${key}"]`);
+  if (document.activeElement === el) return;
+  if (!opts.some(o => o[0] === v)) opts = [...opts, [v, key.startsWith('scr') ? secTxt(+v) : String(v)]];   // 一覧に無い値（ほかから変えた）
+  const k = JSON.stringify(opts);
+  if (el.dataset.k !== k) { el.dataset.k = k; el.innerHTML = opts.map(([a, t]) => `<option value="${esc(a)}">${esc(t)}</option>`).join(''); }
+  if (el.value !== String(v)) el.value = String(v);
+}
+
+function renderCfg() {
+  const live = demo || !!chStat, old = live && cfgIsOld();
+  const need = { al: () => CA, etc: () => CO, tt: () => CT };
+  document.querySelectorAll('#cfg .sec').forEach(s => {
+    const k = s.dataset.sec, on = openSecs.has(k);
+    s.querySelector('.sech').setAttribute('aria-expanded', on);
+    s.querySelector('.secb').classList.toggle('hidden', !on);
+    const ready = live && !old && C && (!need[k] || need[k]());
+    s.querySelector('[data-ctl]').classList.toggle('hidden', !ready);
+    const m = s.querySelector('[data-msg]');
+    m.classList.toggle('hidden', !!ready);
+    m.textContent = !live ? '接続すると変えられます。' : old ? '本体を 0.6.8 以上にすると、ここで設定を変えられます。' : '読んでいます…';
+  });
+  if (!live || old || !C) return;
+  // 入・切、選択のボタン、つまみ
+  document.querySelectorAll('#cfg [data-sw]').forEach(e => { const on = !!val(e.dataset.sw); e.classList.toggle('on', on); e.setAttribute('aria-checked', on); });
+  document.querySelectorAll('#cfg [data-seg]').forEach(g => { const v = val(g.dataset.seg); g.querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.v === v)); });
+  document.querySelectorAll('#cfg [data-rng]').forEach(e => {
+    const k = e.dataset.rng, v = val(k);
+    if (touching !== k && +e.value !== v) e.value = v;
+    qs(`[data-lbl="${k}"]`).textContent = pctTxt[k](touching === k ? +e.value : v);
+  });
+  setSel('scr0', DIM_S.map(s => [s, secTxt(s)]), val('scr0'));
+  setSel('scr1', STANDBY_S.map(s => [s, secTxt(s)]), val('scr1'));
+  const [qf, qt] = val('quiet').split(',').map(Number), hours = Array.from({ length: 24 }, (_, i) => [i, `${i} 時`]);
+  setSel('qf', [[-1, 'なし'], ...hours], qf);
+  setSel('qt', hours, qt);
+  qs('[data-sel="qt"]').disabled = qf < 0;
+  setSel('area', [[-1, `自動${C.r[0] < 0 && R_AREA[C.r[1]] ? `（いまは${R_AREA[C.r[1]]}）` : ''}`], ...R_AREA.map((n, i) => [i, n])], val('area'));
+  // 自宅
+  const [hs, near, fix] = C.h;
+  txt('hm-st', !hs ? '未登録' : near ? '登録済み・いまは自宅の近く' : '登録済み', 'rv ' + (hs ? 'okc' : 'dimv'));
+  txt('hm-gps', fix ? '位置を受信中' : '位置がまだありません', 'rv ' + (fix ? '' : 'warnc'));
+  show('hm-del', !!hs);
+  $('hm-set').disabled = $('hm-del').disabled = busy.has('home');
+  $('sn-test').disabled = busy.has('chime');
+  // 声と AI
+  const [an, oa, ge] = C.k;
+  txt('ai-ww', val('wwc') ? '「ヘイクロード」と話しかけます。話し声を OpenAI で文字にして確かめるので、車内の会話も送られます' +
+      `（1 分あたり約 1 円、1 日 60 分まで。今日 ${C.ww[3] || 0} 分）。` + (!oa ? 'OpenAI のキーが未登録のため、いまは本体だけで聞き分けます。' : C.ww[0] ? 'ネットがないときは本体だけで聞き分けます。' : '')
+    : C.ww[0] ? '聞き分けは本体の中だけで行い、音は外に送りません（試作版）。' : '本体の聞き分けを使えません。');
+  if (CV && CV.g === C.t[1]) setSel('voice', CV.s.map(([n, d], i) => [CV.g + ':' + i, `${n}（${d}）`]), val('voice'));
+  else setSel('voice', [[val('voice'), '読んでいます…']], val('voice'));
+  qs('[data-sel="voice"]').disabled = !(CV && CV.g === C.t[1]);
+  txt('ai-key', (ge ? 'Gemini の声で読みます。無料枠では、送った文が Google の製品の改善に使われます。' : oa ? 'OpenAI の声で読みます。OpenAI の読み上げは 2027 年 1 月 6 日に終わります。' : '読み上げのキーがまだ登録されていません。') +
+    (an ? '' : 'Anthropic のキーが未登録なので、Claude とは話せません。') + (ge && an ? '' : 'キーは本体の「設定 → AI」から登録します。'));
+  $('ai-say').disabled = busy.has('say');
+  if (CA) renderAlarms();
+  if (CO) renderEtc();
+  if (CT) renderTt();
+}
+
+function renderAlarms() {
+  const [clk, next, mins] = CA.c;
+  txt('al-note', !clk ? '本体の時計がまだ合っていません。合うまでアラームは鳴りません。' : next >= 0 && mins >= 0
+    ? `次は ${mins < 60 ? `${mins} 分後` : `${Math.floor(mins / 60)} 時間 ${mins % 60} 分後`}に鳴ります。` : CA.a.length ? '入っているアラームはありません。' : 'アラームはまだありません。', 'p' + (clk ? '' : ' warnc'));
+  const html = CA.a.map(([i, m, d, on, nm]) => {
+    const h = hold.get('al' + i), o = h ? h.v : on;
+    return `<div class="alrow${o ? '' : ' off'}"><button class="al" data-al="${i}"><span class="t num">${hm(m)}</span><span class="d"><div>${daysTxt(d)}</div>${nm ? `<div class="n">${esc(nm)}</div>` : ''}</span></button>` +
+      `<button class="sw${o ? ' on' : ''}" data-alsw="${i}" role="switch" aria-checked="${!!o}" aria-label="${hm(m)} のアラーム"><i></i></button></div>`;
+  }).join('');
+  const el = $('al-list');
+  if (el.dataset.k !== html) { el.dataset.k = html; el.innerHTML = html; }   // 変わったときだけ（押している最中に消えないように）
+  $('al-add').disabled = CA.a.length >= 8;
+  txt('al-add', CA.a.length >= 8 ? 'アラームは 8 個までです' : 'アラームを追加');
+}
+function alarmToggle(i) {
+  const a = CA && CA.a.find(x => x[0] === i), key = 'al' + i; if (!a) return;
+  const m = a[1];                                       // 押したときの時刻：その後に本体の一覧が変わっていたら、本体が断る
+  FIELD[key] = { get: () => { const x = CA && CA.a.find(y => y[0] === i); return x ? x[3] : 0; }, cmd: v => ({ c: 'al', k: i, w: m, on: !!v }) };
+  change(key, val(key) ? 0 : 1);
+}
+
+function renderEtc() {
+  const [ws, wold, mo, dy, h, mi] = CO.w, at = `${mo}/${dy} ${h}:${String(mi).padStart(2, '0')}`;
+  txt('et-wx', ws ? `${at} に取りました${wold ? '（古い情報）' : ''}` : CO.wn || (CO.l ? 'まだ取れていません' : '場所がまだ決まっていません'));
+  $('et-wxb').disabled = busy.has('wx');
+  // 避難場所のデータ（本体の ev_update と同じ文）
+  const e = CO.e || [-1, 0, 0, 0, 0], em = CO.em || '';
+  let t = ['SD カードがありません', 'まだありません（取り込むと、本体の防災のページに近い避難場所が出ます）', '読み込んでいます',
+    `${Math.floor(e[1] / 10000)}年${Math.floor(e[1] / 100) % 100}月${e[1] % 100}日のデータ ・ ${e[2]} 件`, '読めません（取り込み直してください）'][e[0]] || '--';
+  if (e[3] === 1 || e[3] === 2) t += '\n' + em; else if (e[3] === 3) t += '\n取り込めませんでした：' + em;
+  txt('et-ev', t); $('et-ev').style.whiteSpace = 'pre-line';
+  show('et-evp', e[3] === 1); qs('#et-evp div').style.width = Math.max(0, Math.min(100, e[4])) + '%';
+  $('et-evb').disabled = e[0] <= 0 || e[3] === 1 || busy.has('evac');
+  // Wi-Fi
+  const pf = val('wifi'), [st, slot] = CO.n;
+  const html = [0, 1].map(k => `<div class="setr"><span class="l">${k + 1} つ目${CO.id[k] ? `「${esc(CO.id[k])}」` : '：未登録'}</span><span class="rv">${
+    [CO.id[k] && pf === k ? '優先' : '', st === 3 && slot === k ? 'つないでいます' : ''].filter(Boolean).join(' ・ ')}</span></div>`).join('');
+  const el = $('et-wifi'); if (el.dataset.k !== html) { el.dataset.k = html; el.innerHTML = html; }
+  $('et-wfb').disabled = !(CO.id[0] && CO.id[1]) || hold.has('wifi');
+}
+
+// ---- TimeTree（ページ 18、main/phone_json.c の phone_json_tt。番号は本体の VM_TT_*） ----
+// メールアドレスとパスワードは保存しない・コンソールにも出さない。命令は 200 バイト未満なので、分けて送ってから ttset で保存する（main/tt_reg.h）
+const TT_CHECK = 1, TT_OK = 2, TT_AUTH = 3, TT_RATE = 4, TT_FAIL = 5, TT_NET = 6, TT_MAX = 100;
+let ttWait = false, ttSending = false, ttStop = false;   // 結果を待っている、送っている、「やめる」が押された
+const waitTxt = s => s >= 60 ? `${Math.ceil(s / 60)} 分` : `${s} 秒`;
+function renderTt() {
+  const { r: reg, s: st, n, t, w } = CT, last = t.length ? `最後に読めた時刻：${t[0]}/${t[1]} ${t[2]}:${String(t[3]).padStart(2, '0')}` : '';
+  const had = last ? `\n${last}（予定 ${n} 件）` : '';
+  const [name, cls, info] = reg === 0 ? ['未登録', 'dimv', 'メールアドレスとパスワードを登録すると、予定を読みます。']
+    : reg === 2 ? ['未登録', 'warnc', 'メールアドレスかパスワードの片方しかありません。もう一度登録してください。']
+    : st === TT_CHECK ? ['確かめています…', 'warnc', w > 0 ? `続けて試さないように間隔を置いています。あと ${waitTxt(w)}で確かめます。` : 'TimeTree にログインして、予定を読んでいます。']
+    : st === TT_OK ? ['ログイン済み', 'okc', `読めた予定：${n} 件\n${last}`]
+    : st === TT_AUTH ? ['ログインできません', 'alarmc', 'TimeTree に断られました。メールアドレスかパスワードが違うか、TimeTree が受け付けていません。' + had]
+    : st === TT_RATE ? ['回数の制限', 'alarmc', `TimeTree の回数の制限にかかりました。${w > 0 ? `あと ${waitTxt(w)}は試しません。` : ''}時間がたつと自動で読みます。` + had]
+    : st === TT_NET ? ['待っています', 'warnc', '本体がネットにつながり、時計が合ったら確かめます。']
+    : ['通信の失敗', 'alarmc', 'TimeTree と通信できませんでした。間をおいて自動で読み直します。' + had];
+  txt('tt-st', name, cls); txt('tt-info', info);
+  show('tt-act', reg !== 0); show('tt-now', reg === 1);
+  const b = busy.has('tt') || ttSending;
+  $('tt-now').disabled = b || st === TT_CHECK || w > 0;
+  txt('tt-now', w > 0 && st !== TT_CHECK && st !== TT_RATE && st !== TT_NET ? `今すぐ読み直す（あと ${waitTxt(w)}）` : '今すぐ読み直す');
+  $('tt-del').disabled = $('tt-set').disabled = $('tt-mail').disabled = $('tt-pass').disabled = b;
+  txt('tt-set', reg === 1 ? '登録し直して確かめる' : '登録して確かめる');
+  show('tt-cancel', ttSending);
+  if (ttWait && st !== TT_CHECK && !b) {                // 結果が出た
+    ttWait = false;
+    toast((st === TT_OK ? '✓ ' : '✗ ') + 'TimeTree：' + name + (st === TT_OK ? `（予定 ${n} 件）` : ''), st === TT_OK ? 3500 : 6000);
+  }
+}
+// 送る前の検査：本体の tt_mail_ok・tt_pass_ok と同じ
+function ttWhy(m, p) {
+  if (!m || !p) return 'メールアドレスとパスワードの両方を入れてください';
+  if (utf8n(m) > TT_MAX) return `メールアドレスが長すぎて送れません（${TT_MAX} バイトまで）`;
+  if (utf8n(m) < 3 || !m.includes('@') || /[\x00-\x20\x7f]/.test(m)) return 'メールアドレスの形が正しくありません';
+  if (utf8n(p) > TT_MAX) return `パスワードが長すぎて送れません（${TT_MAX} バイトまで）`;
+  if (/[\x00-\x1f\x7f]/.test(p) || /[\ud800-\udfff]/.test(p.replace(/[\ud800-\udbff][\udc00-\udfff]/g, ''))) return 'パスワードに使えない字があります';
+  return '';
+}
+// 値を、命令 1 つに入る大きさに分ける（字の途中では切らない。「"」と「\」は送るときに 2 バイトになる）
+function ttParts(k, v) {
+  const out = []; let s = '', at = 0, n = 0;
+  for (const c of v) {
+    const l = utf8n(JSON.stringify(c)) - 2;
+    if (n + l > 130) { out.push({ c: 'ttput', k, a: at, s }); at += utf8n(s); s = ''; n = 0; }
+    s += c; n += l;
+  }
+  out.push({ c: 'ttput', k, a: at, s });
+  return out;
+}
+async function ttSet() {
+  const mail = $('tt-mail').value.trim(), pass = $('tt-pass').value;
+  $('tt-pass').value = '';                              // 送れても失敗しても残さない
+  const why = ttWhy(mail, pass);
+  txt('tt-err', why, 'p alarmc');
+  if (why || ttSending || busy.has('tt')) return;
+  ttSending = true; ttStop = false; ttWait = false;
+  txt('tt-err', '送っています…', 'p'); renderCfg();
+  await inCfgQ(async () => {
+    let r = { ok: false }, saving = false;
+    try {
+      for (const p of [...ttParts(0, mail), ...ttParts(1, pass)]) {
+        if (ttStop) break;
+        r = await sendCfg(p);
+        if (!r.ok) break;
+      }
+      if (ttStop) r = { ok: false, msg: 'やめました。前の登録はそのままです' };
+      else if (r.ok) { saving = true; r = await sendCfg({ c: 'ttset', a: utf8n(mail), b: utf8n(pass) }); }
+      if (!demo && !chCmd) r = { ok: false, msg: saving ? '保存の途中で切断されました。つなぎ直して、状態を確かめてください' : '途中で切断されました。前の登録はそのままです' };
+      if (!r.ok && (demo || chCmd)) await sendCfg({ c: 'ttcan' });   // 本体が受けた分を捨てさせる（届かなくても、切断か 60 秒で捨てる）
+      if (r.ok) ttWait = true;
+      await readCfg();
+    } finally { ttSending = false; }
+    if (r.ok) $('tt-mail').value = '';
+    txt('tt-err', r.ok ? '' : r.msg || '登録できませんでした', 'p alarmc');
+    cfgToast(r); render();
+  });
+}
+$('tt-set').onclick = ttSet;
+$('tt-cancel').onclick = () => { ttStop = true; $('tt-cancel').classList.add('hidden'); };
+$('tt-now').onclick = async () => { txt('tt-err', ''); const r = await act('tt', { c: 'ttnow' }); if (r.ok) { ttWait = true; renderCfg(); } };
+$('tt-del').onclick = async () => {
+  if (!await confirmDialog('TimeTree の登録を消す', '本体のメールアドレスとパスワードと、読んである予定を消します。TimeTree の予定そのものは消えません。', '消す', 'var(--orange)')) return;
+  txt('tt-err', ''); ttWait = false; act('tt', { c: 'ttdel' });
+};
+
+// ---- アラームの編集（本体の編集画面と同じく、保存すると入になる） ----
+let ae = null;                                          // { i 番号（-1 = 追加）, m 前の時刻, days, gen }
+const utf8n = s => new TextEncoder().encode(s).length;
+function alarmOpen(i) {
+  const a = i >= 0 && CA ? CA.a.find(x => x[0] === i) : null;
+  ae = { i: a ? i : -1, m: a ? a[1] : 390, days: a ? a[2] : 0 };
+  txt('ae-title', a ? 'アラームを変更' : 'アラームを追加');
+  $('ae-time').value = hm(ae.m).padStart(5, '0'); $('ae-name').value = a ? a[4] : '';
+  show('ae-del', !!a);
+  alarmDraw(); alarmWait(false);
+  $('aled').showModal();
+}
+function alarmDraw() {
+  document.querySelectorAll('#ae-wd button').forEach(b => b.classList.toggle('on', !!(ae.days >> +b.dataset.d & 1)));
+  txt('ae-days', '鳴らす日：' + daysTxt(ae.days));
+  const long = utf8n($('ae-name').value.trim()) > NAME_MAX;
+  txt('ae-err', long ? '名前が長すぎます（かな・漢字で 10 字まで）' : !$('ae-time').value ? '時刻を入れてください' : '');
+  $('ae-save').disabled = long || !$('ae-time').value;
+}
+function alarmWait(on) { ae.wait = on; ['ae-save', 'ae-del', 'ae-cancel'].forEach(id => { $(id).disabled = on; }); if (!on) alarmDraw(); }
+async function alarmSend(cmd) {                         // 失敗したら、入れた中身を残したまま理由を出す
+  const me = ae;
+  alarmWait(true); txt('ae-err', '送っています…');
+  const r = await act('al', cmd);
+  if (ae !== me) return;
+  alarmWait(false);
+  if (r.ok) $('aled').close(); else txt('ae-err', r.msg || '変えられませんでした');
+}
+function alarmSave() {
+  const [h, m] = $('ae-time').value.split(':').map(Number);
+  const cmd = { c: 'al', k: ae.i, a: h * 60 + m, b: ae.days, s: $('ae-name').value.trim(), on: true };
+  if (ae.i >= 0) cmd.w = ae.m;
+  alarmSend(cmd);
+}
+async function alarmDel() {
+  if (!await confirmDialog('アラームの削除', `${hm(ae.m)} のアラームを削除します。`, '削除する', 'var(--orange)')) return;
+  alarmSend({ c: 'aldel', k: ae.i, w: ae.m });
+}
+
+// ---- 操作 ----
+document.querySelectorAll('#cfg .sech').forEach(b => b.onclick = () => {
+  const k = b.parentElement.dataset.sec;
+  if (openSecs.has(k)) openSecs.delete(k); else openSecs.add(k);
+  renderCfg();
+  if (openSecs.has(k)) { if (demo) { demoCfgFill(); renderCfg(); } else if (chStat && !legacy && !opening) inCfgQ(async () => { await pollCfg(); renderCfg(); }); }
+});
+document.querySelectorAll('#cfg [data-sw]').forEach(b => b.onclick = () => change(b.dataset.sw, val(b.dataset.sw) ? 0 : 1));
+document.querySelectorAll('#cfg [data-seg]').forEach(g => g.onclick = ev => { const b = ev.target.closest('button'); if (b) change(g.dataset.seg, +b.dataset.v); });
+document.querySelectorAll('#cfg [data-rng]').forEach(e => {
+  const k = e.dataset.rng;
+  e.oninput = () => { touching = k; change(k, +e.value, 400); };                      // 動かしている間：400 ms 止まったら送る
+  e.onchange = () => { touching = null; change(k, +e.value); };                       // 指を離した：すぐ送る
+  ['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(t => e.addEventListener(t, () => { if (touching === k) touching = null; }));
+});
+document.querySelectorAll('#cfg [data-sel]').forEach(e => e.onchange = () => {
+  const k = e.dataset.sel, v = e.value;
+  e.blur();                                             // 選び終わった：ここからは本体の値を出してよい
+  if (k === 'qf' || k === 'qt') { const q = val('quiet').split(','); q[k === 'qf' ? 0 : 1] = v; change('quiet', q.join(',')); }
+  else change(k, k === 'voice' ? v : +v);
+});
+$('hm-set').onclick = async () => {
+  if (!C) return;
+  if (!C.h[2]) { toast('✗ GPS の位置がまだありません', 5000); return; }
+  if (await confirmDialog('自宅を登録', (C.h[0] ? 'いまの場所を自宅にします（前に登録した自宅と置き換えます）。' : 'いまの場所を自宅にします。') +
+    '自宅から半径 300 m の中では走行記録を残しません。これまでの記録は消えません。', '登録する', 'var(--blue)')) act('home', { c: 'home', on: true });
+};
+$('hm-del').onclick = async () => {
+  if (await confirmDialog('自宅を消す', '登録した自宅を消します。消すと、どこでも走行記録を残します。', '消す', 'var(--orange)')) act('home', { c: 'home', on: false });
+};
+$('sn-test').onclick = () => act('chime', { c: 'chime' });
+$('ai-say').onclick = () => act('say', { c: 'say' });
+$('et-wxb').onclick = () => act('wx', { c: 'wx' });
+$('et-evb').onclick = async () => {
+  if (await confirmDialog('避難場所のデータを取り込む', '国土地理院の指定緊急避難場所のデータ（約 5 MB）を、本体がインターネットから microSD に取り込みます。モバイルルーターのときは通信量に気をつけてください。',
+    '取り込む', 'var(--blue)')) act('evac', { c: 'evac' });
+};
+$('et-wfb').onclick = async () => {
+  if (!CO) return;
+  const k = CO.n[2] === 1 ? 0 : 1;
+  if (await confirmDialog(`「${CO.id[k]}」を優先にしますか？`, '近くに見えていれば、本体はすぐそちらにつなぎ替えます。その間、天気・Claude・ラジオなどネットを使うものが途切れます。' +
+    'つながらなければ、もう一方に戻ります。iPhone との Bluetooth は切れません。', '優先にする', 'var(--orange)')) change('wifi', k);
+};
+$('al-add').onclick = () => alarmOpen(-1);
+$('al-list').onclick = ev => {
+  const s = ev.target.closest('[data-alsw]'), r = ev.target.closest('[data-al]');
+  if (s) alarmToggle(+s.dataset.alsw); else if (r) alarmOpen(+r.dataset.al);
+};
+$('ae-wd').innerHTML = [1, 2, 3, 4, 5, 6, 0].map(d => `<button data-d="${d}">${WD[d]}</button>`).join('');
+$('ae-wd').onclick = ev => { const b = ev.target.closest('button'); if (b) { ae.days ^= 1 << +b.dataset.d; alarmDraw(); } };
+$('ae-pre').onclick = ev => { const b = ev.target.closest('button'); if (b) { ae.days = +b.dataset.d; alarmDraw(); } };
+$('ae-nm').onclick = ev => { const b = ev.target.closest('button'); if (b) { $('ae-name').value = b.textContent; alarmDraw(); } };
+$('ae-name').oninput = $('ae-time').oninput = () => { if (ae && !ae.wait) alarmDraw(); };
+$('ae-cancel').onclick = () => $('aled').close();
+$('aled').oncancel = ev => { if (ae && ae.wait) ev.preventDefault(); };
+$('ae-save').onclick = alarmSave;
+$('ae-del').onclick = alarmDel;
+
+// ---- デモの本体（設定の節の見た目と操作を試すため。値はこのページの中だけ） ----
+let DM = null;
+const copy = x => JSON.parse(JSON.stringify(x));
+function demoCfgInit() {
+  DM = {
+    c: { h: [1, 0, 1], s: [15, 40, 30, 10], v: 60, q: [22, 8], av: 70, ww: [1, 1, 1, 12], t: [1, 1, 0, 1], ai: [0, 1], k: [1, 1, 1], g: [1, 0], r: [-1, 2], m: 1 },
+    o: { n: [3, 0, 0], id: ['車のルーター', '自宅の Wi-Fi'], w: [1, 0, 12, 24, 9, 30], wn: '', l: 1, e: [3, 20261214, 114000, 0, 0], em: '' },
+    tt: { r: 0, s: 0, n: 0, t: [], w: 0 }, ttAt: 0,
+    a: [[0, 390, 0x3E, 1, '起床'], [1, 480, 0x41, 0, ''], [2, 840, 0, 1, '出発の準備']], imp: 0,
+  };
+  demoCfgFill();
+}
+function demoCfgFill() {
+  if (!DM) return;
+  if (DM.imp) {                                         // 取り込みの進み具合の見本
+    const p = Math.min(100, Math.round((Date.now() - DM.imp) / 100));
+    DM.o.e[3] = p < 100 ? 1 : 2; DM.o.e[4] = p; DM.o.em = p < 100 ? `取り込み中 ${p}%` : '取り込みました'; if (p === 100) DM.imp = 0;
+  }
+  const now = new Date(), t = now.getHours() * 60 + now.getMinutes();
+  let next = -1, best = 1e9;
+  for (const [i, m, d, on] of DM.a) if (on) for (let k = 0; k < 8; k++) {
+    const w = k * 1440 + m - t;
+    if (w > 0 && w < best && (!d || d >> (now.getDay() + k) % 7 & 1)) { best = w; next = i; }
+  }
+  if (DM.tt.s === TT_CHECK && Date.now() - DM.ttAt > 3000) Object.assign(DM.tt, { s: TT_OK, n: 36, t: [now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes()] });
+  CT = copy(DM.tt); CT.w = DM.tt.s === TT_OK ? Math.max(0, 33 - Math.floor((Date.now() - DM.ttAt) / 1000)) : 0;
+  C = copy(DM.c); CO = copy(DM.o);
+  CA = { c: [1, next, next < 0 ? -1 : best], a: copy(DM.a).sort((x, y) => x[1] - y[1]) };
+  CV = { g: 1, s: [['Kore', '女性・しっかり'], ['Aoede', '女性・軽やか'], ['Leda', '女性・若々しい'], ['Zephyr', '女性・明るい'], ['Puck', '男性・元気'], ['Charon', '男性・説明調']] };
+}
+function demoCfgSet(x) {
+  const c = DM.c, on = x.on ? 1 : 0; let msg = '変えました';
+  switch (x.c) {
+    case 'home': c.h = [on, on, 1]; msg = on ? 'いまの場所を自宅にしました' : '自宅を消しました'; break;
+    case 'scr': c.s[x.k] = x.a; break; case 'vol': c.v = x.a; break; case 'avol': c.av = x.a; break;
+    case 'quiet': c.q = [x.a, x.b]; break; case 'ww': c.ww[1] = on; break; case 'wwc': c.ww[2] = on; break; case 'tts': c.t[0] = on; break;
+    case 'voice': c.t[2] = x.a; break; case 'pace': c.t[3] = x.a; break; case 'model': c.ai[0] = x.a; break; case 'effort': c.ai[1] = x.a; break;
+    case 'gps': c.g[x.k] = on; break; case 'area': c.r[0] = x.a; if (x.a >= 0) c.r[1] = x.a; break; case 'mon': c.m = on; break;
+    case 'wifi': DM.o.n[2] = DM.o.n[1] = x.a; break; case 'evac': DM.imp = Date.now(); msg = '取り込みを始めました'; break;
+    case 'chime': if (!c.v) return { ok: false, msg: 'できませんでした：消音になっています' }; msg = '鳴らしました'; break;
+    case 'ttput': msg = '受け取りました'; break; case 'ttcan': msg = 'やめました'; break;
+    case 'ttset': case 'ttnow': Object.assign(DM.tt, { r: 1, s: TT_CHECK }); DM.ttAt = Date.now(); msg = x.c === 'ttset' ? '登録しました。ログインを確かめています' : '読み直しています'; break;
+    case 'ttdel': DM.tt = { r: 0, s: 0, n: 0, t: [], w: 0 }; msg = 'TimeTree の登録を消しました'; break;
+    case 'say': msg = '見本を読み上げます'; break; case 'wx': msg = '天気を取り直しています'; break;
+    case 'aldel': DM.a = DM.a.filter(a => a[0] !== x.k); msg = 'アラームを削除しました'; break;
+    case 'al': {
+      let a = DM.a.find(y => y[0] === x.k);
+      if (!a) { let i = 0; while (DM.a.some(y => y[0] === i)) i++; a = [i, 0, 0, 1, '']; DM.a.push(a); }
+      if (x.a !== undefined) { a[1] = x.a; a[2] = x.b; a[4] = x.s; }
+      a[3] = on; msg = x.a !== undefined ? 'アラームを保存しました' : on ? 'アラームを入れました' : 'アラームを切りました'; break;
+    }
+  }
+  return { ok: true, msg };
+}
+
 // ---------- デモ（本体のデモに近い値。Bluetooth が無いブラウザで画面だけ見るため） ----------
 // 本体の局の表（main/radio.c）と同じ。デモのときだけ使う
 const DEMO_RLIST = [['NHK 第1', 'ニュース・話'], ['NHK FM', '音楽・クラシック'], ['湘南ビーチ FM', '湘南の地元局'], ['FM かほく', '石川の地元局'],
@@ -1297,7 +1928,7 @@ function demoData(t) {
   };
 }
 function startDemo() {
-  demo = true; legacy = false;
+  demo = true; legacy = false; cfgReset(); demoCfgInit();
   let t = 0;
   rlist = DEMO_RLIST; radioOld = false;
   let rs = null;                                        // デモのラジオは押した操作をそのまま覚える
@@ -1306,7 +1937,7 @@ function startDemo() {
     if (D.radio && D.radio.r) rs = D.radio.r;
     if (rs) { x.radio.r[0] = rs[1] >= 0 ? 3 : 0; x.radio.r[1] = rs[1]; x.radio.r[2] = rs[2]; x.radio.r[3] = rs[3];
               if (rs[1] < 0) x.radio.t = ''; else if (rs[1] !== 4) x.radio.t = rs[1] > 1 ? 'Demo Artist - Demo Song' : ''; }
-    D.radio = x.radio; D.at = Date.now(); render();
+    D.radio = x.radio; D.at = Date.now(); demoCfgFill(); render();
   };
   tick(); clearInterval(demoTimer); demoTimer = setInterval(tick, 2000);
   setLink('デモ', 'warn'); txt('btn-demo', 'デモをやめる');
@@ -1315,7 +1946,7 @@ function startDemo() {
 function stopDemo() {
   if (!demo) return;
   demo = false; clearInterval(demoTimer); demoTimer = null;
-  D.home = D.batt = D.chg = D.room = D.radio = null; D.at = 0; maxSet = null; rlist = null; rlistN = -1; rplayLocal = null;
+  D.home = D.batt = D.chg = D.room = D.radio = null; D.at = 0; maxSet = null; rlist = null; rlistN = -1; rplayLocal = null; cfgReset();
   setLink('未接続'); txt('btn-demo', 'デモを見る');
   render();
 }
@@ -1368,7 +1999,7 @@ document.addEventListener('touchmove', ev => { if (ev.touches.length > 1) ev.pre
 let lastTouchEnd = 0;
 document.addEventListener('touchend', ev => {           // 0.3 秒以内の 2 回目のタップは拡大にしない（ボタンの click は別に届く）
   const now = Date.now();
-  if (now - lastTouchEnd < 300 && !ev.target.closest('button, .tap, .tap0, [data-go], [data-st]')) ev.preventDefault();
+  if (now - lastTouchEnd < 300 && !ev.target.closest('button, input, select, .tap, .tap0, [data-go], [data-st]')) ev.preventDefault();
   lastTouchEnd = now;
 }, { passive: false });
 document.addEventListener('dblclick', ev => ev.preventDefault(), { passive: false });
@@ -1379,7 +2010,7 @@ $('lights').innerHTML = LIGHTS.map(n => `<div class="card lcard tap nolight">${B
 if (/[?&]demo\b/.test(location.search)) {
   startDemo();
   const hp = location.hash.slice(1);                    // ?demo#radio などで、そのページを開く（画面の確かめ用）
-  if (TITLE[hp] && hp !== 'set') go(hp);
+  if (TITLE[hp]) go(hp);
 } else { go('set'); autoConnect(); }
 renderOpts();
 wakeApply();
