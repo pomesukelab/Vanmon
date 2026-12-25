@@ -549,6 +549,8 @@
       <button class="sech" aria-expanded="false"><span>そのほか</span></button>
       <div class="secb hidden"><p class="p" data-msg></p><div class="hidden" data-ctl>
         <div class="setr"><span class="l">天気<br><span class="note" id="et-wx"></span></span><button class="btn sub" id="et-wxb" style="padding:10px 14px;font-size:15px">更新</button></div>
+        <div class="setr"><span class="l">場所<br><span class="note" id="et-loc"></span></span><button class="btn sub" id="et-locb" style="padding:10px 14px;font-size:15px">iPhone の位置を送る</button></div>
+        <p class="note">この iPhone のいまの位置を本体に送り、天気・雨雲・防災の場所にします（本体の「手で入れる場所」と同じです）。位置は本体の中にだけ置き、このアプリには残しません。車が 5 km ほど動くと、本体の GPS の位置に切り替わります。</p>
         <div class="setc"><div class="l"><span>避難場所のデータ</span></div><div class="info" id="et-ev"></div>
           <div class="bar hidden" id="et-evp"><div></div></div>
           <div class="setb"><button class="btn sub" id="et-evb">取り込む</button></div></div>
@@ -557,7 +559,7 @@
         <p class="note">Wi-Fi モニターは、同じ Wi-Fi の PC から本体の状態とログを見たり、本体を更新したりするときに使います。</p>
       </div></div>
     </div>
-    <p class="note" style="margin:8px 4px 0">Wi-Fi の登録と削除、API キー、機器と iPhone の登録と解除、手で入れる場所、SD からの更新は、本体の画面でだけできます。</p>
+    <p class="note" style="margin:8px 4px 0">Wi-Fi の登録と削除、API キー、機器と iPhone の登録と解除、数字で入れる場所、SD からの更新は、本体の画面でだけできます。</p>
     </div>
     <div class="gap"></div>
     <div class="card">
@@ -1652,6 +1654,8 @@ function renderEtc() {
   const [ws, wold, mo, dy, h, mi] = CO.w, at = `${mo}/${dy} ${h}:${String(mi).padStart(2, '0')}`;
   txt('et-wx', ws ? `${at} に取りました${wold ? '（古い情報）' : ''}` : CO.wn || (CO.l ? 'まだ取れていません' : '場所がまだ決まっていません'));
   $('et-wxb').disabled = busy.has('wx');
+  txt('et-loc', CO.l ? '本体の場所は決まっています' : '本体の場所がまだ決まっていません');
+  $('et-locb').disabled = busy.has('loc') || locBusy;
   // 避難場所のデータ（本体の ev_update と同じ文）
   const e = CO.e || [-1, 0, 0, 0, 0], em = CO.em || '';
   let t = ['SD カードがありません', 'まだありません（取り込むと、本体の防災のページに近い避難場所が出ます）', '読み込んでいます',
@@ -1825,6 +1829,25 @@ $('hm-del').onclick = async () => {
 $('sn-test').onclick = () => act('chime', { c: 'chime' });
 $('ai-say').onclick = () => act('say', { c: 'say' });
 $('et-wxb').onclick = () => act('wx', { c: 'wx' });
+// iPhone の位置を本体の場所にする（本体 0.6.17 以上）。位置はこのアプリに残さない（変数にも置かない）
+var locBusy = false;                                  // var：この行より前に描く関数が呼ばれても誤りにならないように
+$('et-locb').onclick = async () => {
+  if (demo) { act('loc', { c: 'loc', a: 0, b: 0, w: 0 }); return; }
+  if (!navigator.geolocation) { toast('✗ このブラウザーでは位置を取れません', 6000); return; }
+  if (!await confirmDialog('iPhone の位置を送る', 'この iPhone のいまの位置を本体に送り、天気・雨雲・防災の場所にします。', '送る', 'var(--blue)')) return;
+  locBusy = true; renderCfg();
+  let p;
+  try {
+    p = await new Promise((ok, ng) => navigator.geolocation.getCurrentPosition(ok, ng, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }));
+  } catch (e) {
+    toast('✗ ' + (e && e.code === 1 ? '位置の利用が許可されていません（iPhone の設定 → プライバシーとセキュリティ → 位置情報サービス）'
+      : e && e.code === 3 ? '位置が取れませんでした（時間切れ）。空の見える所でもう一度' : '位置が取れませんでした'), 7000);
+    return;
+  } finally { locBusy = false; renderCfg(); }
+  const la = Math.round(p.coords.latitude * 1e5), lo = Math.round(p.coords.longitude * 1e5), b = Math.floor(lo / 1000);
+  const r = await act('loc', { c: 'loc', a: la, b, w: lo - b * 1000 });
+  if (r && !r.ok && /0\.6\.8/.test(r.msg || '')) toast('✗ 本体を 0.6.17 以上にすると送れます', 6000);
+};
 $('et-evb').onclick = async () => {
   if (await confirmDialog('避難場所のデータを取り込む', '国土地理院の指定緊急避難場所のデータ（約 5 MB）を、本体がインターネットから microSD に取り込みます。モバイルルーターのときは通信量に気をつけてください。',
     '取り込む', 'var(--blue)')) act('evac', { c: 'evac' });
@@ -1894,6 +1917,7 @@ function demoCfgSet(x) {
     case 'ttset': case 'ttnow': Object.assign(DM.tt, { r: 1, s: TT_CHECK }); DM.ttAt = Date.now(); msg = x.c === 'ttset' ? '登録しました。ログインを確かめています' : '読み直しています'; break;
     case 'ttdel': DM.tt = { r: 0, s: 0, n: 0, t: [], w: 0 }; msg = 'TimeTree の登録を消しました'; break;
     case 'say': msg = '見本を読み上げます'; break; case 'wx': msg = '天気を取り直しています'; break;
+    case 'loc': DM.o.l = 1; msg = 'iPhone の位置を本体の場所にしました'; break;
     case 'aldel': DM.a = DM.a.filter(a => a[0] !== x.k); msg = 'アラームを削除しました'; break;
     case 'al': {
       let a = DM.a.find(y => y[0] === x.k);
