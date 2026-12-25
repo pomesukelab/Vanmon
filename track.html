@@ -333,7 +333,7 @@ function buildDays() {
   selectDay(keys.find(k => days[k].track.length) || keys[0]);
 }
 
-function fmtDur(s) { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} 時間 ${m} 分` : `${m} 分`; }
+function fmtDur(s) { const min = Math.round(s / 60), h = Math.floor(min / 60), m = min % 60; return h ? `${h} 時間 ${m} 分` : `${m} 分`; }
 function fmtClock(t) { const d = new Date(t * 1000); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`; }
 
 function selectDay(k) {
