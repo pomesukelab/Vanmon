@@ -15,6 +15,7 @@
   0.6.3 より前のファームはページ 5〜8 の切り替えを断り、ラジオの命令に「不明な命令です」と返すので、「ファームの更新が要ります」と出す。
   本体の設定（0.6.8 から）：設定のページの折りたたみの節。命令の表は main/phone_cmd.h。ページ 10 以降は節を開いている間だけ読む。
   0.6.7 以前のファームには「本体を 0.6.8 以上にすると、ここで設定を変えられます」と出す。
+  iPhone の位置を送る命令（loc）は 0.6.17 から。それより前のファームでは、位置を送るボタンだけを使えなくする。
   0.6.0 より前のファームはページを知らないので、前からの状態の JSON（k = 0）だけで出せる所を出す。
   色は本体の vm_ui_priv.h の C_* と同じ。URL の後ろに ?demo を付けると、本体のデモの値で画面だけ見られる。
 -->
@@ -1424,11 +1425,13 @@ function renderSet() {
 // ---------- 本体の設定（0.6.8。命令の表は main/phone_cmd.h、ページの並びは main/phone_json.c の 0010〜） ----------
 const PC = { set: 10, other: 11, alarm: 12, voice: 14, tt: 18 }, N_PC_ALARM = 2, N_PC_VOICE = 4;   // main/ble_app.h の BLE_APP_PG_SET〜
 const CFG_VER = 6008;                                   // 0.6.8
+const LOC_VER = 6017;                                   // 0.6.17（iPhone の位置を送る）
 const DIM_S = [0, 10, 15, 20, 30, 45, 60, 120, 300], STANDBY_S = [0, 30, 40, 60, 120, 300, 600, 1800];   // 本体の VM_DIM_CHOICES・VM_STANDBY_CHOICES
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
 const NAME_MAX = 31;                                    // アラームの名前のバイト数（本体の vm_alarm_t の label）
 let C = null, CO = null, CA = null, CV = null, CT = null;   // 最後に読めたページ：設定、そのほか、アラーム、声の一覧、TimeTree
 let cfgOld = false, cfgOldAt = 0, cfgFails = 0;
+let locOld = false;                                     // 位置を送る命令だけを知らない本体（つなぎ直すまで覚える）
 const openSecs = new Set();                             // 開いている節
 const hold = new Map();                                 // 操作中・送っている欄：欄の名前 -> { v, sent, t }。読み取りの結果より先に見せる
 let touching = null;                                    // いま指で動かしているつまみ
@@ -1436,7 +1439,7 @@ let cfgQ = Promise.resolve();                           // 設定の命令は 1 
 const busy = new Set();                                 // 結果を待っている動作のボタン
 
 function cfgReset() {
-  C = CO = CA = CV = CT = null; ttWait = false; $('tt-pass').value = ''; cfgOld = false; cfgOldAt = 0; cfgFails = 0; touching = null;
+  C = CO = CA = CV = CT = null; ttWait = false; $('tt-pass').value = ''; cfgOld = false; cfgOldAt = 0; cfgFails = 0; locOld = false; touching = null;
   for (const h of hold.values()) clearTimeout(h.t);
   hold.clear();
 }
@@ -1446,6 +1449,12 @@ function cfgIsOld() {
   if (demo) return false;
   const n = verNum(D.home && D.home.v);
   return legacy || (n !== null && n < CFG_VER) || cfgOld;
+}
+// 設定は変えられるが、位置を送る命令だけ使えない本体か（版が分からないときは、断られて初めて分かる）
+function locIsOld() {
+  if (demo) return false;
+  const n = verNum(D.home && D.home.v);
+  return (n !== null && n < LOC_VER) || locOld;
 }
 
 // 設定のページを読む（節が開いている間の 2 秒ごとと、変えた直後）。版が分からないときだけ、断られるのが 3 回続いたら古いファームとみて、
@@ -1493,7 +1502,14 @@ async function readCfg() { if (demo) demoCfgFill(); else await pollCfg(); }
 async function sendCfg(cmd) {
   if (demo) { await new Promise(r => setTimeout(r, 250)); return demoCfgSet(cmd); }
   const r = await send(cmd);
-  if (!r.ok && r.msg === '不明な命令です') { cfgOld = true; cfgOldAt = Date.now(); r.msg = '本体を 0.6.8 以上にすると変えられます'; }
+  if (!r.ok && r.msg === '不明な命令です') {
+    // 設定のページが読めたか、版が 0.6.8 以上なら、知らないのはこの命令だけ：ほかの設定は使えるままにする
+    const n = verNum(D.home && D.home.v);
+    if (C || (n !== null && n >= CFG_VER)) {
+      if (cmd.c === 'loc') { locOld = true; r.msg = '本体を 0.6.17 以上にすると、位置を送れます'; }
+      else r.msg = 'この本体では使えません。本体を新しくしてください';
+    } else { cfgOld = true; cfgOldAt = Date.now(); r.msg = '本体を 0.6.8 以上にすると変えられます'; }
+  }
   if (!r.ok && r.msg === 'busy') r.msg = '本体が混んでいます。少し待ってからもう一度';
   return r;
 }
@@ -1654,8 +1670,9 @@ function renderEtc() {
   const [ws, wold, mo, dy, h, mi] = CO.w, at = `${mo}/${dy} ${h}:${String(mi).padStart(2, '0')}`;
   txt('et-wx', ws ? `${at} に取りました${wold ? '（古い情報）' : ''}` : CO.wn || (CO.l ? 'まだ取れていません' : '場所がまだ決まっていません'));
   $('et-wxb').disabled = busy.has('wx');
-  txt('et-loc', CO.l ? '本体の場所は決まっています' : '本体の場所がまだ決まっていません');
-  $('et-locb').disabled = busy.has('loc') || locBusy;
+  const lold = locIsOld();
+  txt('et-loc', (CO.l ? '本体の場所は決まっています' : '本体の場所がまだ決まっていません') + (lold ? '。本体を 0.6.17 以上にすると、iPhone の位置を送れます' : ''));
+  $('et-locb').disabled = lold || busy.has('loc') || locBusy;
   // 避難場所のデータ（本体の ev_update と同じ文）
   const e = CO.e || [-1, 0, 0, 0, 0], em = CO.em || '';
   let t = ['SD カードがありません', 'まだありません（取り込むと、本体の防災のページに近い避難場所が出ます）', '読み込んでいます',
@@ -1845,8 +1862,7 @@ $('et-locb').onclick = async () => {
     return;
   } finally { locBusy = false; renderCfg(); }
   const la = Math.round(p.coords.latitude * 1e5), lo = Math.round(p.coords.longitude * 1e5), b = Math.floor(lo / 1000);
-  const r = await act('loc', { c: 'loc', a: la, b, w: lo - b * 1000 });
-  if (r && !r.ok && /0\.6\.8/.test(r.msg || '')) toast('✗ 本体を 0.6.17 以上にすると送れます', 6000);
+  act('loc', { c: 'loc', a: la, b, w: lo - b * 1000 });
 };
 $('et-evb').onclick = async () => {
   if (await confirmDialog('避難場所のデータを取り込む', '国土地理院の指定緊急避難場所のデータ（約 5 MB）を、本体がインターネットから microSD に取り込みます。モバイルルーターのときは通信量に気をつけてください。',
