@@ -4,9 +4,9 @@
 
 ## 使い方
 
-- 開き方：Bluefy など Web Bluetooth に対応したブラウザで `https://pomesukelab.github.io/vanmon/` を開く（Safari では使えません）
+- 開き方：Bluefy など Web Bluetooth に対応したブラウザで `https://pomesukelab.github.io/Vanmon/` を開く（Safari では使えません）
 - 初めての iPhone：VanMon の 設定 → 機器 →「新しい iPhone を登録する」を押してから 2 分以内に「接続」し、VanMon の画面に出る 6 桁を入力
-- 画面だけ見るとき：`https://pomesukelab.github.io/vanmon/?demo`（本体のデモの値。命令は送りません）
+- 画面だけ見るとき：`https://pomesukelab.github.io/Vanmon/?demo`（本体のデモの値。命令は送りません）
 
 ## できることと必要な本体の版
 
@@ -52,11 +52,11 @@ Wi-Fi の登録と削除、API キー、機器と iPhone の登録と解除、�
 
 ### 走行記録
 
-- 設定 →「走行記録を見る」か、`https://pomesukelab.github.io/vanmon/track.html` を直接開きます。Bluetooth を使わないので、Safari でも開けます
+- 設定 →「走行記録を見る」か、`https://pomesukelab.github.io/Vanmon/track.html` を直接開きます。Bluetooth を使わないので、Safari でも開けます
 - 本体の microSD の `vanmon/track` の CSV を選ぶと、走った道を地図に、電池・発電・消費をグラフに出します。`vanmon/graph` の CSV も足すと、自宅にいた時間もグラフに出ます
 - 選んだ日の道を GPX で書き出せます
 - CSV はブラウザの中だけで読み、どこにも送りません。地図の絵は国土地理院（地理院タイル）から、地図の部品（Leaflet）は unpkg.com から読み込みます
-- 画面だけ見るとき：`https://pomesukelab.github.io/vanmon/track.html?demo`（作り物の 2 日分）
+- 画面だけ見るとき：`https://pomesukelab.github.io/Vanmon/track.html?demo`（作り物の 2 日分）
 
 ## まだ使えないもの・確かめていないもの
 
