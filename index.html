@@ -16,6 +16,7 @@
   本体の設定（0.6.8 から）：設定のページの折りたたみの節。命令の表は main/phone_cmd.h。ページ 10 以降は節を開いている間だけ読む。
   0.6.7 以前のファームには「本体を 0.6.8 以上にすると、ここで設定を変えられます」と出す。
   iPhone の位置を送る命令（loc）は 0.6.17 から。それより前のファームでは、位置を送るボタンだけを使えなくする。
+  0.6.28 から本体は GPS の位置を優先し、ページ 11 の l（0 なし・1 手入力・2 最後に取れた GPS・3 いま取れている GPS）で今の場所の決まり方を渡す。それより前は 0 か 1 だけ。
   空調（0.6.18 から）：命令 ac・ir（main/phone_cmd.h）。車内のページの "ac" が無い本体には「0.6.18 以上にすると」と出す。
   Claude への質問（0.6.19 から）：ask・askgo（main/ask_rx.h）で文を渡し、ページ 19〜27 で返事を読む。API キーは本体だけが持つ。
   機器の操作を頼むと、返事に「頼まれた操作」が付く：このアプリの確認の画面で押したときだけ、いつもの命令（chg_max・ac・ir）を送る。
@@ -583,7 +584,7 @@
       <div class="secb hidden"><p class="p" data-msg></p><div class="hidden" data-ctl>
         <div class="setr"><span class="l">天気<br><span class="note" id="et-wx"></span></span><button class="btn sub" id="et-wxb" style="padding:10px 14px;font-size:15px">更新</button></div>
         <div class="setr"><span class="l">場所<br><span class="note" id="et-loc"></span></span><button class="btn sub" id="et-locb" style="padding:10px 14px;font-size:15px">iPhone の位置を送る</button></div>
-        <p class="note">この iPhone のいまの位置を本体に送り、天気・雨雲・防災の場所にします（本体の「手で入れる場所」と同じです）。位置は本体の中にだけ置き、このアプリには残しません。車が 5 km ほど動くと、本体の GPS の位置に切り替わります。</p>
+        <p class="note">この iPhone のいまの位置を本体に送り、天気・雨雲・防災の場所にします（本体の「手で入れる場所」と同じです）。位置は本体の中にだけ置き、このアプリには残しません。<span id="et-locn"></span></p>
         <div class="setc"><div class="l"><span>避難場所のデータ</span></div><div class="info" id="et-ev"></div>
           <div class="bar hidden" id="et-evp"><div></div></div>
           <div class="setb"><button class="btn sub" id="et-evb">取り込む</button></div></div>
@@ -1626,6 +1627,7 @@ function renderSet() {
 const PC = { set: 10, other: 11, alarm: 12, voice: 14, tt: 18 }, N_PC_ALARM = 2, N_PC_VOICE = 4;   // main/ble_app.h の BLE_APP_PG_SET〜
 const CFG_VER = 6008;                                   // 0.6.8
 const LOC_VER = 6017;                                   // 0.6.17（iPhone の位置を送る）
+const LOCP_VER = 6028;                                  // 0.6.28（GPS の位置を優先し、場所の決まり方 l を渡す）
 const DIM_S = [0, 10, 15, 20, 30, 45, 60, 120, 300], STANDBY_S = [0, 30, 40, 60, 120, 300, 600, 1800];   // 本体の VM_DIM_CHOICES・VM_STANDBY_CHOICES
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
 const NAME_MAX = 31;                                    // アラームの名前のバイト数（本体の vm_alarm_t の label）
@@ -1872,7 +1874,10 @@ function renderEtc() {
   txt('et-wx', ws ? `${at} に取りました${wold ? '（古い情報）' : ''}` : CO.wn || (CO.l ? 'まだ取れていません' : '場所がまだ決まっていません'));
   $('et-wxb').disabled = busy.has('wx');
   const lold = locIsOld();
-  txt('et-loc', (CO.l ? '本体の場所は決まっています' : '本体の場所がまだ決まっていません') + (lold ? '。本体を 0.6.17 以上にすると、iPhone の位置を送れます' : ''));
+  const pn = verNum(D.home && D.home.v), lp = demo || (pn !== null && pn >= LOCP_VER);   // 前の本体の l = 1 は「場所がある」だけ
+  txt('et-loc', (!CO.l ? '本体の場所がまだ決まっていません' : !lp ? '本体の場所は決まっています'
+    : ['', '手入力か iPhone の位置を使っています', '本体の GPS で最後に取れた位置を使っています', '本体の GPS の位置を使っています（受信中）'][CO.l] || '本体の場所は決まっています') + (lold ? '。本体を 0.6.17 以上にすると、iPhone の位置を送れます' : ''));
+  txt('et-locn', lp ? '本体の GPS で位置が取れている間は、送っても GPS の位置を使います。' : '車が 5 km ほど動くと、本体の GPS の位置に切り替わります。');
   $('et-locb').disabled = lold || busy.has('loc') || locBusy;
   // 避難場所のデータ（本体の ev_update と同じ文）
   const e = CO.e || [-1, 0, 0, 0, 0], em = CO.em || '';
