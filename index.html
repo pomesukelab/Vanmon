@@ -16,6 +16,9 @@
   本体の設定（0.6.8 から）：設定のページの折りたたみの節。命令の表は main/phone_cmd.h。ページ 10 以降は節を開いている間だけ読む。
   0.6.7 以前のファームには「本体を 0.6.8 以上にすると、ここで設定を変えられます」と出す。
   iPhone の位置を送る命令（loc）は 0.6.17 から。それより前のファームでは、位置を送るボタンだけを使えなくする。
+  空調（0.6.18 から）：命令 ac・ir（main/phone_cmd.h）。車内のページの "ac" が無い本体には「0.6.18 以上にすると」と出す。
+  Claude への質問（0.6.19 から）：ask・askgo（main/ask_rx.h）で文を渡し、ページ 19〜27 で返事を読む。API キーは本体だけが持つ。
+  機器の操作を頼むと、返事に「頼まれた操作」が付く：このアプリの確認の画面で押したときだけ、いつもの命令（chg_max・ac・ir）を送る。
   0.6.0 より前のファームはページを知らないので、前からの状態の JSON（k = 0）だけで出せる所を出す。
   色は本体の vm_ui_priv.h の C_* と同じ。URL の後ろに ?demo を付けると、本体のデモの値で画面だけ見られる。
 -->
@@ -53,9 +56,9 @@
 
   /* ---- ナビ（縦の画面は下、横の画面は左。本体と同じ並び） ---- */
   #nav { position:fixed; left:0; right:0; bottom:0; z-index:30; background:var(--nav); border-top:1px solid var(--line);
-         display:grid; grid-template-columns:repeat(7, 1fr); padding:4px 4px calc(var(--sab) + 4px); }
+         display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); padding:4px 2px calc(var(--sab) + 4px); }
   #nav button { background:transparent; color:var(--muted); display:flex; flex-direction:column; align-items:center; gap:2px;
-                font-size:11px; padding:5px 0 4px; border-radius:10px; }
+                font-size:10.5px; padding:5px 0 4px; border-radius:10px; white-space:nowrap; }
   #nav button svg { width:24px; height:24px; fill:currentColor; }
   #nav button.on { background:var(--navon); color:var(--text); }
   main { padding:10px 10px calc(var(--navh) + var(--sab) + 18px); }
@@ -144,15 +147,17 @@
   .invbig .hint { font-size:13.5px; color:var(--muted); }
   .invbig.on .hint { color:var(--ontext2); }
 
-  /* 車内の照明・空調（未導入） */
+  /* 車内の照明（未導入）・空調 */
   .lights { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .lcard { min-height:84px; }
   .lcard svg { width:22px; height:22px; fill:var(--dim); }
   .lcard .n { font-size:16px; margin-top:4px; }
   .lcard .s { font-size:12.5px; color:var(--dim); }
   .acrow { display:flex; gap:6px; align-items:center; margin:6px 0; flex-wrap:wrap; }
-  .acrow .rk { color:var(--muted); width:56px; font-size:14px; }
+  .acrow .rk { color:var(--muted); width:58px; font-size:14px; white-space:nowrap; }
   .acrow > button { background:var(--btn); border-radius:8px; padding:9px 0; flex:1; font-size:14px; min-width:54px; }
+  .acrow > button.on { background:var(--blue); color:#fff; }
+  .acrow button:disabled { opacity:.4; }
 
   /* ラジオ（本体の vm_radio.c と同じ形：いまの局・音量・局の一覧） */
   .rnow { display:flex; align-items:center; gap:12px; }
@@ -228,13 +233,29 @@
   #toast.show { opacity:1; }
 
   /* ---- 横の画面（本体と同じ：左のナビ、4 列） ---- */
+  /* Claude への質問（0.6.19） */
+  .alog { display:flex; flex-direction:column; gap:10px; padding-bottom:10px; min-height:120px; }
+  .alog .note { white-space:pre-line; }
+  .alog .m { max-width:92%; white-space:pre-wrap; overflow-wrap:anywhere; font-size:16px; line-height:1.5; border-radius:12px; padding:9px 12px; }
+  .alog .q { align-self:flex-end; background:#1D3A5F; }
+  .alog .a { align-self:flex-start; background:var(--card); }
+  .alog .a .btn { display:block; margin-top:10px; font-size:15px; padding:10px 14px; }
+  .alog .a .s { color:var(--muted); font-size:13px; margin-top:6px; }
+  .asks { position:sticky; bottom:calc(var(--navh) + var(--sab)); background:var(--bg); padding:8px 0; }
+  .asks .row { display:flex; gap:8px; align-items:stretch; }
+  .asks textarea { flex:1; min-width:0; resize:none; font:inherit; font-size:16px; color:var(--text); background:var(--card); border:1px solid var(--border);
+                   border-radius:10px; padding:10px 12px; height:70px; }
+  .asks .btn:disabled { opacity:.4; }
+
   @media (orientation:landscape) and (min-width:700px) {
     :root { --navw:84px; }
     #nav { top:0; right:auto; width:calc(var(--navw) + env(safe-area-inset-left)); grid-template-columns:1fr; grid-auto-rows:min-content;
            align-content:start; gap:4px; border-top:0; border-right:1px solid var(--line);
            padding:calc(var(--sat) + 6px) 6px 6px calc(env(safe-area-inset-left) + 6px); }
     #nav { gap:2px; overflow-y:auto; }
-    #nav button { padding:5px 0 4px; font-size:11.5px; }   /* 7 つ（ラジオを足した）が横の iPhone の高さに入るように */
+    #nav button { padding:2px 0; font-size:10.5px; gap:0; }   /* 8 つ（Claude を足した）が横の iPhone の高さに入るように */
+    #nav button svg { width:22px; height:22px; }
+    .asks { bottom:0; }
     #top, main { margin-left:calc(var(--navw) + env(safe-area-inset-left)); }
     #top { grid-template-columns:auto auto 1fr auto auto; }
     #top .chips { grid-column:auto; grid-row:1; justify-self:end; grid-column-start:3; }
@@ -405,14 +426,14 @@
     </div>
     <div id="rt1" class="hidden">
       <div class="card">
-        <div class="acrow"><span class="rk">リブコン</span><button class="noir">ON</button><button class="noir">OFF</button>
-          <span class="step"><button class="noir">-</button><span class="val num">25</span><span class="u" style="margin-left:-6px">℃</span><button class="noir">+</button></span></div>
-        <div class="acrow"><span class="rk">モード</span><button class="noir">冷房</button><button class="noir">暖房</button><button class="noir">除湿</button><button class="noir">送風</button></div>
-        <div class="acrow"><span class="rk">風量</span><button class="noir">自動</button><button class="noir">弱</button><button class="noir">中</button><button class="noir">強</button></div>
+        <div class="acrow"><span class="rk">リブコン</span><button id="ac-on">運転</button><button id="ac-off">停止</button>
+          <span class="step"><button id="ac-tm">-</button><span class="val num" id="ac-t">25</span><span class="u" style="margin-left:-6px">℃</span><button id="ac-tp">+</button></span></div>
+        <div class="acrow"><span class="rk">モード</span><button data-acm="2">冷房</button><button data-acm="5">暖房</button><button data-acm="3">除湿</button><button data-acm="4">送風</button></div>
+        <div class="acrow"><span class="rk">風量</span><button data-acf="1">自動</button><button data-acf="2">弱</button><button data-acf="3">中</button><button data-acf="4">強</button></div>
       </div>
       <div class="gap"></div>
-      <div class="card"><div class="acrow"><span class="rk">ほか</span><button class="noir">扇風機2</button><button class="noir">リビング オン</button><button class="noir">リビング オフ</button></div></div>
-      <div class="note">赤外線で送るだけなので、実際に動いたかは分かりません。</div>
+      <div class="card"><div class="acrow"><span class="rk">ほか</span><button data-ir="1">扇風機2</button><button data-ir="2">リビング オン</button><button data-ir="3">リビング オフ</button></div></div>
+      <div class="note" id="ac-note"></div>
     </div>
     <div id="rt2">
       <div class="grid4">
@@ -449,6 +470,16 @@
       <div class="rvol"><span class="k">ラジオの音量</span><button id="ra-vm">−</button><span class="val num" id="ra-vol">--</span><button id="ra-vp">+</button></div>
       <div class="rlist" id="ra-list"></div>
       <p class="note" id="ra-note">音は本体のスピーカーから出ます。ラジオの間は「ヘイクロード」の呼びかけが効きません。NHK は放送より遅れて届きます（目安で 30 秒ほど）。</p>
+    </div>
+  </section>
+
+  <!-- Claude への質問（0.6.19。本体に渡し、本体が Claude に聞く） -->
+  <section class="page hidden" id="pg-ai">
+    <div class="alog" id="ai-log"></div>
+    <div class="asks">
+      <p class="note" id="ai-note" style="margin:0 0 6px"></p>
+      <div class="row"><textarea id="ai-text" placeholder="質問や頼みごと" aria-label="質問や頼みごと"></textarea><button class="btn" id="ai-send">送る</button></div>
+      <button class="btn sub" id="ai-new" style="margin-top:8px;padding:8px 14px;font-size:14px">新しい会話にする</button>
     </div>
   </section>
 
@@ -520,7 +551,7 @@
         <div class="setc"><div class="l">話す速さ</div><div class="seg" data-seg="pace"><button data-v="0">少しゆっくり</button><button data-v="1">ふつう</button><button data-v="2">少し速め</button></div></div>
         <div class="setb"><button class="btn sub" id="ai-say">この声で試しに聞く</button></div>
         <p class="note" id="ai-key" style="margin:4px 0 8px"></p>
-        <div class="setc"><div class="l">モデル</div><div class="seg" data-seg="model"><button data-v="0">Opus 5.5</button><button data-v="1">Sonnet 5.5</button><button data-v="2">Haiku 5.5</button></div></div>
+        <div class="setc"><div class="l">モデル</div><div class="seg" data-seg="model"><button data-v="0">Opus</button><button data-v="1">Sonnet</button><button data-v="2">Haiku</button></div></div>
         <div class="setc"><div class="l">考える深さ</div><div class="seg" data-seg="effort"><button data-v="0">速い</button><button data-v="1">標準</button><button data-v="2">じっくり</button></div></div>
       </div></div>
     </div>
@@ -529,8 +560,9 @@
       <div class="secb hidden"><p class="p" data-msg></p><div class="hidden" data-ctl>
         <div class="setr"><span class="l">GPS を車向けにする</span><button class="sw" data-sw="gps0" role="switch" aria-label="GPS を車向けにする"><i></i></button></div>
         <div class="setr"><span class="l">GPS の赤いランプを点ける</span><button class="sw" data-sw="gps1" role="switch" aria-label="GPS の赤いランプを点ける"><i></i></button></div>
+        <div class="setr" id="dcr-row"><span class="l">衛星の災危通報を受ける</span><button class="sw" data-sw="gps2" role="switch" aria-label="衛星の災危通報を受ける"><i></i></button></div>
         <div class="setr"><span class="l">NHK の地域</span><select data-sel="area" aria-label="NHK の地域"></select></div>
-        <p class="note">車向けを切ると、GPS の初めからの型（持ち歩き向け）に戻します。赤いランプは、位置が取れると 1 秒ごとに点滅します。</p>
+        <p class="note">車向けを切ると、GPS の初めからの型（持ち歩き向け）に戻します。赤いランプは、位置が取れると 1 秒ごとに点滅します。<span id="dcr-note">衛星の災危通報は、みちびきが送る地震・津波などの知らせを GPS で受け、ネットが無くても本体に出します（補助の機能）。</span></p>
       </div></div>
     </div>
     <div class="card sec" data-sec="tt">
@@ -592,6 +624,7 @@
   <button data-pg="inv"><svg viewBox="0 0 24 24"><path d="M16 7V3h-2v4h-4V3H8v4H7a1 1 0 0 0-1 1v4a6 6 0 0 0 5 5.9V21h2v-3.1A6 6 0 0 0 18 12V8a1 1 0 0 0-1-1h-1z"/></svg>INV</button>
   <button data-pg="room"><svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2zM9 20h6v1a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1z"/></svg>車内</button>
   <button data-pg="radio"><svg viewBox="0 0 24 24"><path d="M4 8h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zm3.5 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM13 11.5V13h6v-1.5zm0 3.5v1.5h6V15zM5.6 6.6 16.8 2.4l.6 1.5L8.6 7.2z"/></svg>ラジオ</button>
+  <button data-pg="ai"><svg viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-8l-5 4v-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm3 5v1.8h10V8zm0 4v1.8h7V12z" fill-rule="evenodd"/></svg>Claude</button>
   <button data-pg="set"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>設定</button>
 </nav>
 
@@ -624,11 +657,11 @@ const SVC  = '5c3a0001-8d1e-4b6f-a2c4-7e9f0b1d2c3a';
 const STAT = '5c3a0002-8d1e-4b6f-a2c4-7e9f0b1d2c3a';
 const CMD  = '5c3a0003-8d1e-4b6f-a2c4-7e9f0b1d2c3a';
 const RES  = '5c3a0004-8d1e-4b6f-a2c4-7e9f0b1d2c3a';
-const PG = { home: 1, batt: 2, chg: 3, room: 4, radio: 5, rlist: 6 };   // 命令 {"c":"pg","a":k} の k（main/ble_app.h の BLE_APP_PG_*）
+const PG = { home: 1, batt: 2, chg: 3, room: 4, radio: 5, rlist: 6, ai: 19, aitxt: 20 };   // 命令 {"c":"pg","a":k} の k（main/ble_app.h の BLE_APP_PG_*）
 const N_RLIST = 4;                                      // 局の一覧のページの数（6〜9。main/ble_app.h の BLE_APP_N_RLIST）
-const NEED = { home: 0, batt: PG.batt, chg: PG.chg, inv: 0, room: PG.room, radio: PG.radio, set: PG.room };   // ホームのほかに読むページ
+const NEED = { home: 0, batt: PG.batt, chg: PG.chg, inv: 0, room: PG.room, radio: PG.radio, ai: 0, set: PG.room };   // ホームのほかに読むページ
 const KEY = { 2: 'batt', 3: 'chg', 4: 'room', 5: 'radio' };
-const TITLE = { home: 'ホーム', batt: 'バッテリー', chg: '走行充電器', inv: 'インバーター', room: '車内', radio: 'ラジオ', set: '設定' };
+const TITLE = { home: 'ホーム', batt: 'バッテリー', chg: '走行充電器', inv: 'インバーター', room: '車内', radio: 'ラジオ', ai: 'Claude', set: '設定' };
 const R_AREA = ['札幌', '仙台', '東京', '名古屋', '大阪', '広島', '松山', '福岡'];   // 本体の vm_radio.c と同じ順
 const R_RING_MS = 22000;                                // 本体がためられる長さ（PCM のリング、約 22 秒）：棒の長さの目安
 const DEV_NAMES = ['電池 1', '電池 2', '電池 3', '走行充電器', 'ソーラー'];
@@ -1021,6 +1054,7 @@ async function poll() {
       if (k === PG.radio) await pollRadio();
       else if (k) { const p = await readPage(k); if (p && !pageWait(p)) D[KEY[k]] = p; }
       if ((page === 'set' && openSecs.size) || ttWait) await pollCfg();
+      if (aiWait && aiQ) await pollAi();
     }
     showErr('');
     render();
@@ -1095,13 +1129,13 @@ function onResult(text) {
   }
 }
 
-async function send(cmd) {
+async function send(cmd, wait = 20000) {
   if (demo) return { ok: false, msg: 'デモなので送りません' };
   if (!chCmd) { toast('接続していません'); return { ok: false }; }
   const id = cmdId++;
   const p = new Promise(res => {
     pending.set(id, res);
-    setTimeout(() => { if (pending.has(id)) { pending.delete(id); res({ ok: false, msg: '応答がありません（20 秒）。書けたかは「いま」の値で確かめてください' }); } }, 20000);
+    setTimeout(() => { if (pending.has(id)) { pending.delete(id); res({ ok: false, msg: `応答がありません（${wait / 1000} 秒）。${wait > 20000 ? '送れたかは機器で確かめてください' : '書けたかは「いま」の値で確かめてください'}` }); } }, wait);
   });
   try { await gatt(() => chCmd.writeValue(enc({ id, ...cmd }))); }
   catch (e) { pending.delete(id); return { ok: false, msg: '送れませんでした：' + e.message }; }
@@ -1114,15 +1148,179 @@ async function send(cmd) {
 
 // 機器の状態を変える操作は、本体と同じ確認の画面を出してから（CLAUDE.md の決まり）
 async function applyMax() {
+  if (maxSet !== null) await askMax(maxSet);
+}
+async function askMax(v) {                              // 確認して送る。送ったら true（結果はお知らせに出す）
   const now = curMax();
-  if (maxSet === null) return;
-  if (now === maxSet) { toast('いまの設定と同じです'); return; }
-  const yes = await confirmDialog(now ? `最大充電電流を ${now} A → ${maxSet} A に変更しますか？` : `最大充電電流を ${maxSet} A に変更しますか？`,
-    `走行充電器の設定 0xE001 に ${maxSet * 100} を書き込み、書き込み後に読み直して確認します。`, '変更する', 'var(--blue)');
-  if (!yes) return;
+  if (now === v) { toast('いまの設定と同じです'); return false; }
+  const yes = await confirmDialog(now ? `最大充電電流を ${now} A → ${v} A に変更しますか？` : `最大充電電流を ${v} A に変更しますか？`,
+    `走行充電器の設定 0xE001 に ${v * 100} を書き込み、書き込み後に読み直して確認します。`, '変更する', 'var(--blue)');
+  if (!yes) return false;
   toast('書き込んでいます…', 20000);
-  const r = await send({ c: 'chg_max', a: maxSet });
+  const r = await send({ c: 'chg_max', a: v });
   toast((r.ok ? '✓ ' : '✗ ') + (r.msg || (r.ok ? '変更しました' : '変更できませんでした')), 5000);
+  return true;
+}
+
+// ---------- 空調（0.6.18。本体が SwitchBot のクラウドへ送る。値を選ぶだけでは送らず、確認の画面の後に送る） ----------
+const AC_MODE = { 2: '冷房', 5: '暖房', 3: '除湿', 4: '送風' }, AC_FAN = { 1: '自動', 2: '弱', 3: '中', 4: '強' };   // SwitchBot の API の番号
+const AC_WAIT = 45000;                                  // 本体は送り終わってから返す（一覧を読み直すと長くかかる）
+let acSel = { t: 25, m: 2, f: 1 }, acSeq = null, acBusy = false;
+const acText = (t, m, f) => `${AC_MODE[m] || '--'} ${t}℃・風量 ${AC_FAN[f] || '--'}`;
+function renderAc() {
+  const live = demo || !!chStat, room = live ? D.room : null, a = room && Array.isArray(room.ac) ? room.ac : null;   // [状態,温度,モード,風量,運転,送れた回数]
+  if (!a) acSeq = null;
+  else if (a[5] !== acSeq) {                            // つないだ直後と、送れた後（本体の画面からの分も）：本体の値に合わせる
+    if (acSeq === null ? a[5] > 0 : true) acSel = { t: a[1], m: a[2], f: a[3] };
+    acSeq = a[5];
+  }
+  txt('ac-t', String(acSel.t));
+  document.querySelectorAll('[data-acm]').forEach(b => b.classList.toggle('on', +b.dataset.acm === acSel.m));
+  document.querySelectorAll('[data-acf]').forEach(b => b.classList.toggle('on', +b.dataset.acf === acSel.f));
+  const can = !!a && a[0] > 0 && !acBusy;
+  document.querySelectorAll('#ac-on, #ac-off, [data-ir]').forEach(b => { b.disabled = !can; });
+  const sent = a && a[5] > 0 ? `最後に送った操作：リブコン ${a[4] ? acText(a[1], a[2], a[3]) : '停止'}。実際に動いたかは分かりません。` : '赤外線で送るだけなので、実際に動いたかは分かりません。';
+  txt('ac-note', !live ? '「設定」で VanMon に接続すると使えます。'
+    : !a ? (room || legacy ? '本体を 0.6.18 以上にすると、空調を操作できます。' : '読んでいます…')
+    : a[0] === 0 ? 'SwitchBot が未登録です。本体の「設定 → AI」に出るページで、トークンとシークレットを入れてください。'
+    : acBusy || a[0] === 2 ? '送っています…' : sent, 'note' + (a && a[0] === 0 ? ' warnc' : ''));
+}
+async function acSend(cmd, title, body, color) {
+  if (acBusy || !await confirmDialog(title, body, '送る', color || 'var(--blue)')) return false;
+  acBusy = true; renderAc(); toast('送っています…', AC_WAIT);
+  let r = { ok: false };
+  try {
+    if (demo) { await new Promise(s => setTimeout(s, 400)); r = demoAc(cmd); }
+    else { r = await send(cmd, AC_WAIT); if (chStat && !legacy) await poll(); }
+  } finally { acBusy = false; render(); }
+  toast((r.ok ? '✓ ' : '✗ ') + (r.msg || (r.ok ? '送りました' : '送れませんでした')), r.ok ? 3500 : 6000);
+  return true;                                          // 送ろうとした（だめだったときも。キャンセルなら false）
+}
+function acPower(on) { acAsk(acSel.t, acSel.m, acSel.f, on); }
+function acAsk(t, m, f, on) {
+  return acSend({ c: 'ac', a: t, k: m, b: f, on }, on ? 'リブコンを運転しますか？' : 'リブコンを停止しますか？',
+    on ? acText(t, m, f) : '停止の信号を送ります。', on ? '' : 'var(--orange)');
+}
+const IR_ASK = {
+  1: ['扇風機2 のボタンを送りますか？', '電源のボタンを押したときと同じ信号です。押すたびに入・切が替わります。'],
+  2: ['リビング オンを送りますか？', 'SwitchBot のシーン「リブコンリビングオン」を実行します。'],
+  3: ['リビング オフを送りますか？', 'SwitchBot のシーン「リブコンリビングオフ」を実行します。'],
+};
+
+// ---------- Claude への質問（0.6.19） ----------
+// 文は本体に渡すだけで、本体が Claude に聞く（API キーはこのアプリには無い）。返事が来るまで 2 秒ごとにページ 19 を読む。
+// 機器の操作を頼むと、返事に act が付く：確認の画面で押したときだけ、画面のボタンと同じ命令を送る
+const AI_VER = 6019, AI_MAX = 900;                      // main/ask_rx.h の ASK_MAX（バイト）
+const AI_ST = ['', '考えています…', '調べています…', '返事を書いています…'];
+let aiLog = [];                                         // {q:質問} か {a:返事, act, s:小さい字}。このページを開いている間だけ
+let aiWait = false, aiQ = 0, aiSt = 0, aiNew = true, aiAt = 0, aiSending = false, aiDrawn = '';
+const aiIsOld = () => { if (demo) return false; const n = verNum(D.home && D.home.v); return legacy || (n !== null && n < AI_VER); };
+function aiReset() { aiLog = []; aiWait = false; aiQ = 0; aiSt = 0; aiNew = true; aiDrawn = ''; }
+function aiParts(v) {                                   // ttParts と同じ分け方
+  const out = []; let s = '', at = 0, n = 0;
+  for (const c of v) {
+    const l = utf8n(JSON.stringify(c)) - 2;
+    if (n + l > 130) { out.push({ c: 'ask', a: at, s }); at += utf8n(s); s = ''; n = 0; }
+    s += c; n += l;
+  }
+  out.push({ c: 'ask', a: at, s });
+  return out;
+}
+const aiClean = t => dec(new TextEncoder().encode(t.replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f]/g, ' '))).trim();
+function aiEnd(e) { aiWait = false; aiQ = 0; aiSt = 0; aiLog.push(e); renderAi(); }
+async function aiSend() {
+  const t = aiClean($('ai-text').value);
+  if (!t || aiWait || aiSending) return;
+  if (utf8n(t) > AI_MAX) { toast(`長すぎます。${AI_MAX / 3} 字くらいまでにしてください`); return; }
+  if (!demo && !chCmd) { toast('接続していません'); return; }
+  aiSending = true; renderAi();
+  let r = { ok: true };
+  try {
+    if (!demo) {
+      for (const p of aiParts(t)) { r = await send(p); if (!r.ok) break; }
+      if (r.ok) r = await send({ c: 'askgo', a: utf8n(t), on: aiNew });
+      if (r.ok) {                                       // 本体は結果より先にページを新しくしている
+        const p = await readPage(PG.ai);
+        if (!p || !p.q) r = { ok: false, msg: '本体の応答を読めませんでした。返事は本体の画面で見られます' };
+        else aiQ = p.q;
+      }
+    }
+  } catch (e) { r = { ok: false, msg: '送れませんでした：' + e.message }; }
+  finally { aiSending = false; }
+  if (!r.ok) {
+    renderAi();
+    toast('✗ ' + (r.msg === '不明な命令です' ? '本体を 0.6.19 以上にすると使えます' : r.msg === 'busy' ? '本体が混んでいます。少し待ってからもう一度' : r.msg || '送れませんでした'), 6000);
+    return;
+  }
+  $('ai-text').value = '';
+  aiLog.push({ q: t }); aiNew = false; aiWait = true; aiSt = 1; aiAt = Date.now();
+  renderAi();
+  if (demo) setTimeout(() => { if (demo && aiWait) aiDone(demoAi(t)); }, 900);
+}
+async function pollAi() {
+  const p = await readPage(PG.ai);
+  if (!p || pageWait(p) || !aiWait) return;
+  if (p.q !== aiQ) { aiEnd({ a: '返事を受け取れませんでした。本体が再起動したか、別の質問が送られました。', bad: true }); return; }
+  if (p.st < 4) { aiSt = p.st; renderAi(); return; }
+  if (p.st === 5) { aiEnd({ a: p.err || '返事を受け取れませんでした。', bad: true }); return; }
+  let t = '';
+  for (let i = 0; i < p.np; i++) {
+    const x = await readPage(PG.aitxt + i);
+    if (!x || x.q !== aiQ || typeof x.t !== 'string') return;   // 次の回に読み直す
+    t += x.t;
+  }
+  if (aiWait) aiDone({ t, cut: p.cut, fig: p.fig, act: p.act });
+}
+function aiDone(x) {
+  const s = [];
+  if (x.cut) s.push('長いので途中までです。続きは本体の画面の会話で読めます。');
+  if (x.fig) s.push('図は本体の画面の会話に出ます。');
+  const e = { a: x.t.trim() || '（返事の文がありません）', act: aiActOk(x.act) ? x.act : null, s: s.join('') };
+  aiEnd(e);
+  // 見ている間に届いた返事だけ、確認の画面をすぐ出す。ほかのときは返事の下のボタンから
+  if (e.act && page === 'ai' && !document.hidden && Date.now() - aiAt < 120000) aiAct(e);
+}
+function aiActOk(a) {                                   // 知らない形・範囲の外は出さない
+  if (!Array.isArray(a) || !a.slice(1).every(Number.isInteger)) return false;
+  if (a[0] === 'chg') return a[1] >= 10 && a[1] <= 50;
+  if (a[0] === 'ac') return a[1] >= 16 && a[1] <= 30 && !!AC_MODE[a[2]] && !!AC_FAN[a[3]];
+  return a[0] === 'ir' && !!IR_ASK[a[1]];
+}
+async function aiAct(e) {
+  const a = e.act;
+  if (!a || document.querySelector('dialog[open]')) return;
+  if (!demo && !chCmd) { toast('接続していません'); return; }
+  const sent = a[0] === 'chg' ? await askMax(a[1]) : a[0] === 'ac' ? await acAsk(a[1], a[2], a[3], !!a[4]) : await acSend({ c: 'ir', a: a[1] }, ...IR_ASK[a[1]]);
+  if (sent) e.act = null;                               // 押した操作は 1 回だけ（キャンセルならボタンを残す）
+  renderAi();
+}
+function renderAi() {
+  const live = demo || !!chStat, old = live && aiIsOld();
+  $('ai-send').disabled = !live || old || aiWait || aiSending;
+  $('ai-new').disabled = aiWait || aiSending; $('ai-text').disabled = aiSending;
+  txt('ai-note', !live ? '「設定」で VanMon に接続すると使えます。' : old ? '本体を 0.6.19 以上にすると、ここから Claude に頼めます。'
+    : aiSending ? '送っています…' : aiNew ? '本体が Claude に聞きます（本体のインターネットを使います）。' : '前の会話の続きで送ります。', 'note' + (old ? ' warnc' : ''));
+  const key = [aiLog.length, aiWait, aiSt, aiLog.filter(e => e.act).length, page === 'ai'].join('|');
+  if (key === aiDrawn) return;                          // 2 秒ごとに作り直さない（読んでいる所が動かないように）
+  aiDrawn = key;
+  const box = $('ai-log'); box.textContent = '';
+  const add = (cls, t, into = box) => { const d = document.createElement('div'); d.className = cls; d.textContent = t; into.append(d); return d; };   // 返事は文字としてだけ入れる
+  if (!aiLog.length) add('note', '例：「充電電流を30Aにして」「暖房を22度にして」「明日の予定は？」「警報は出ている？」\n機器の操作は、確認の画面で押すまで送りません。');
+  for (const e of aiLog) {
+    if (e.q !== undefined) { add('m q', e.q); continue; }
+    const d = add('m a' + (e.bad ? ' alarmc' : ''), e.a);
+    if (e.s) add('s', e.s, d);
+    if (e.act) { const b = document.createElement('button'); b.className = 'btn'; b.textContent = '確認の画面を開く'; b.onclick = () => aiAct(e); d.append(b); }
+  }
+  if (aiWait) add('m a dimv', AI_ST[aiSt] || AI_ST[1]);
+  if (page === 'ai' && aiLog.length) window.scrollTo(0, document.documentElement.scrollHeight);
+}
+function demoAi(t) {
+  const n = +(/\d+/.exec(t.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))) || [])[0];
+  if (/充電/.test(t) && n >= 10 && n <= 50) return { t: `最大充電電流を ${n} A に変える確認の画面を出します。「変更する」を押すと変わります。`, act: ['chg', n] };
+  const m = /暖房/.test(t) ? 5 : /冷房/.test(t) ? 2 : 0;
+  if (m) { const c = n >= 16 && n <= 30 ? n : 25; return { t: `リブコンを${AC_MODE[m]} ${c} ℃・風量 自動で運転する確認の画面を出します。「送る」を押すと送ります。`, act: ['ac', c, m, 1, 1] }; }
+  return { t: 'デモなので、Claude には聞いていません。本体につなぐと、ここに返事が出ます。' };
 }
 
 // ---------- ラジオ（機器の状態ではないので確認なし。本体の画面と同じく押したらすぐ見た目を変える） ----------
@@ -1186,6 +1384,8 @@ function render() {
   renderSet();
   renderCfg();
   renderRadio();                                        // 接続していない間も「接続していません」を出す
+  renderAc();
+  renderAi();
   if (!h) return;
   const [socWarn, co2Warn, co2Alarm, btWarn, btAlarm, dtWarn, dtAlarm] = h.th || [20, 1000, 1500, 45, 55, 70, 80];
   show('demo', !!h.demo);
@@ -1535,7 +1735,7 @@ const FIELD = {
   wifi: { get: () => CO ? CO.n[2] : -1, cmd: v => ({ c: 'wifi', a: v }), slow: true },   // 本体は少し後で変える
 };
 [0, 1, 2, 3].forEach(k => { FIELD['scr' + k] = { get: () => C.s[k], cmd: v => ({ c: 'scr', k, a: v }) }; });
-[0, 1].forEach(k => { FIELD['gps' + k] = { get: () => C.g[k], cmd: v => ({ c: 'gps', k, on: !!v }) }; });
+[0, 1, 2].forEach(k => { FIELD['gps' + k] = { get: () => C.g[k], cmd: v => ({ c: 'gps', k, on: !!v }) }; });
 const val = key => hold.has(key) ? hold.get(key).v : FIELD[key].get();
 
 // 欄を変える：すぐ見た目を変え、wait ms の間に続きがなければ送る。途中で値が替わったら、古いほうは送らない
@@ -1627,6 +1827,7 @@ function renderCfg() {
   txt('hm-st', !hs ? '未登録' : near ? '登録済み・いまは自宅の近く' : '登録済み', 'rv ' + (hs ? 'okc' : 'dimv'));
   txt('hm-gps', fix ? '位置を受信中' : '位置がまだありません', 'rv ' + (fix ? '' : 'warnc'));
   show('hm-del', !!hs);
+  show('dcr-row', C.g.length > 2); show('dcr-note', C.g.length > 2);          // 衛星の災危通報は本体 0.6.20 から
   $('hm-set').disabled = $('hm-del').disabled = busy.has('home');
   $('sn-test').disabled = busy.has('chime');
   // 声と AI
@@ -1894,7 +2095,7 @@ let DM = null;
 const copy = x => JSON.parse(JSON.stringify(x));
 function demoCfgInit() {
   DM = {
-    c: { h: [1, 0, 1], s: [15, 40, 30, 10], v: 60, q: [22, 8], av: 70, ww: [1, 1, 1, 12], t: [1, 1, 0, 1], ai: [0, 1], k: [1, 1, 1], g: [1, 0], r: [-1, 2], m: 1 },
+    c: { h: [1, 0, 1], s: [15, 40, 30, 10], v: 60, q: [22, 8], av: 70, ww: [1, 1, 1, 12], t: [1, 1, 0, 1], ai: [0, 1], k: [1, 1, 1], g: [1, 0, 1], r: [-1, 2], m: 1 },
     o: { n: [3, 0, 0], id: ['車のルーター', '自宅の Wi-Fi'], w: [1, 0, 12, 24, 9, 30], wn: '', l: 1, e: [3, 20261214, 114000, 0, 0], em: '' },
     tt: { r: 0, s: 0, n: 0, t: [], w: 0 }, ttAt: 0,
     a: [[0, 390, 0x3E, 1, '起床'], [1, 480, 0x41, 0, ''], [2, 840, 0, 1, '出発の準備']], imp: 0,
@@ -1945,6 +2146,12 @@ function demoCfgSet(x) {
   return { ok: true, msg };
 }
 
+let demoAcV = [1, 25, 2, 1, 0, 0];                       // デモの空調（このページの中だけ）
+function demoAc(x) {
+  if (x.c === 'ac') { demoAcV = [1, x.a, x.k, x.b, x.on ? 1 : 0, demoAcV[5] + 1]; D.room.ac = demoAcV; }
+  return { ok: true, msg: 'デモなので、実際には送っていません' };
+}
+
 // ---------- デモ（本体のデモに近い値。Bluetooth が無いブラウザで画面だけ見るため） ----------
 // 本体の局の表（main/radio.c）と同じ。デモのときだけ使う
 const DEMO_RLIST = [['NHK 第1', 'ニュース・話'], ['NHK FM', '音楽・クラシック'], ['湘南ビーチ FM', '湘南の地元局'], ['FM かほく', '石川の地元局'],
@@ -1963,11 +2170,12 @@ function demoData(t) {
                 [66, 13.24, 0.5, 99, 212.9, 320, 101, 21, 23, 3, 0, 0, 0, 1, 0, 31055, [3.310, 3.311, 3.309, 3.310]]] },
     chg: { mx: 40, d: [13.6, 41.5, 49, 14.1, 41.9, 591, 18.2, 0.80, 15, 37, 512, 612, 8, 0, 0], s: [13.6, 9.2, 38.5, 3.38, 130, 9, 118, 214] },
     radio: { r: [3, 4, 4, 40, 14200 + Math.round(w * 300), 0, 2, -1, DEMO_RLIST.length], t: 'YOASOBI - アイドル', e: '' },
-    room: { wx: [8.0, 2.0, 1.0, 1], hr: now.getHours(), lights: -1,
+    room: { ac: demoAcV, wx: [8.0, 2.0, 1.0, 1], hr: now.getHours(), lights: -1,
       dev: [[1, 3, -62, 'LT-12V-320Ah-1'], [1, 3, -66, 'LT-12V-320Ah-2'], [1, 3, -70, 'LT-12V-320Ah-3'], [1, 3, -58, 'BT-TH-DCC50S'], [1, 3, -75, 'BT-TH-ROVER']] },
   };
 }
 function startDemo() {
+  aiReset();
   demo = true; legacy = false; cfgReset(); demoCfgInit();
   let t = 0;
   rlist = DEMO_RLIST; radioOld = false;
@@ -1985,7 +2193,7 @@ function startDemo() {
 }
 function stopDemo() {
   if (!demo) return;
-  demo = false; clearInterval(demoTimer); demoTimer = null;
+  demo = false; clearInterval(demoTimer); demoTimer = null; aiReset();
   D.home = D.batt = D.chg = D.room = D.radio = null; D.at = 0; maxSet = null; rlist = null; rlistN = -1; rplayLocal = null; cfgReset();
   setLink('未接続'); txt('btn-demo', 'デモを見る');
   render();
@@ -2002,13 +2210,21 @@ $('b-rows').onclick = ev => { const tr = ev.target.closest('tr[data-i]'); if (tr
 document.querySelectorAll('#pg-room .seg button').forEach(b => b.onclick = () => { roomTab = +b.dataset.rt; render(); });
 document.addEventListener('click', ev => {
   if (ev.target.closest('.nolight')) toast('照明のリレーはまだ取り付けていません');
-  else if (ev.target.closest('.noir')) toast('SwitchBot との連携はまだ作っていません');
 });
+$('ac-tm').onclick = () => { acSel.t = Math.max(16, acSel.t - 1); renderAc(); };
+$('ac-tp').onclick = () => { acSel.t = Math.min(30, acSel.t + 1); renderAc(); };
+document.querySelectorAll('[data-acm]').forEach(b => b.onclick = () => { acSel.m = +b.dataset.acm; renderAc(); });
+document.querySelectorAll('[data-acf]').forEach(b => b.onclick = () => { acSel.f = +b.dataset.acf; renderAc(); });
+$('ac-on').onclick = () => acPower(true);
+$('ac-off').onclick = () => acPower(false);
+document.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => acSend({ c: 'ir', a: +b.dataset.ir }, ...IR_ASK[b.dataset.ir]));
 $('rain-close').onclick = () => { const rn = D.home && D.home.rain; rainClosed = rn ? (rn[2] || 'x') : null; render(); };
 $('co2-mute').onclick = () => { co2MuteUntil = Date.now() + 30 * 60 * 1000; render(); toast('CO2 の警告を 30分止めました'); };
 $('max-minus').onclick = () => { if (maxSet !== null) { maxSet = Math.max(10, maxSet - 1); txt('max-set', String(maxSet)); } };
 $('max-plus').onclick = () => { if (maxSet !== null) { maxSet = Math.min(50, maxSet + 1); txt('max-set', String(maxSet)); } };
 $('max-apply').onclick = applyMax;
+$('ai-send').onclick = aiSend;
+$('ai-new').onclick = () => { aiReset(); renderAi(); toast('次の質問から新しい会話にします'); };
 $('ra-pp').onclick = radioPP;
 $('ra-vm').onclick = () => radioVol(-1);
 $('ra-vp').onclick = () => radioVol(1);
@@ -2039,7 +2255,7 @@ document.addEventListener('touchmove', ev => { if (ev.touches.length > 1) ev.pre
 let lastTouchEnd = 0;
 document.addEventListener('touchend', ev => {           // 0.3 秒以内の 2 回目のタップは拡大にしない（ボタンの click は別に届く）
   const now = Date.now();
-  if (now - lastTouchEnd < 300 && !ev.target.closest('button, input, select, .tap, .tap0, [data-go], [data-st]')) ev.preventDefault();
+  if (now - lastTouchEnd < 300 && !ev.target.closest('button, input, select, textarea, .tap, .tap0, [data-go], [data-st]')) ev.preventDefault();
   lastTouchEnd = now;
 }, { passive: false });
 document.addEventListener('dblclick', ev => ev.preventDefault(), { passive: false });
