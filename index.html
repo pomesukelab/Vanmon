@@ -122,6 +122,7 @@
   table.bt td { text-align:right; padding:7px 3px; font-size:16px; font-weight:600; white-space:nowrap; border-top:1px solid var(--line); }
   table.bt th:first-child, table.bt td:first-child { text-align:left; color:var(--muted); font-weight:400; }
   table.bt tr.sel td { background:#22283A; }
+  table.bt td.stby { color:var(--muted); font-size:14px; font-weight:400; }
   table.bt tr.row { cursor:pointer; }
   .note { color:var(--muted); font-size:12.5px; margin-top:8px; }
   .cells { font-weight:700; font-size:17px; margin:6px 0; letter-spacing:.3px; }
@@ -750,6 +751,13 @@ function protText(p) {                                  // 本体の lt_prot_tex
   const unk = (p & ~LT_PROT_KNOWN) >>> 0;
   if (unk) out.push('不明bit 0x' + unk.toString(16));
   return out.join('・');
+}
+// 待機（ほかの電池が出しているのに、電圧が高いまま 0 A の電池）か。本体の lt_standby_mask と同じ決まり。
+// 本体から来る値だけで決めるので、本体の版によらない。1 台 = [soc,v,a,…,11 保護,12 故障,13 状態,14 放電停止,…]
+function battStandby(bs) {
+  const cv = x => Math.round(x[1] * 100), da = x => Math.round(x[2] * 10);
+  const out = bs.filter(x => x && da(x) <= -10).map(cv);
+  return bs.map(x => !!x && out.length > 0 && !x[11] && !x[12] && !x[14] && ok(x[2]) && da(x) === 0 && cv(x) >= Math.max(...out) + 2);
 }
 function dccAlarmText(a1, a2) {                         // 本体の dcc_alarm_text（ビットの意味は未検証）
   return [...DCC_A1.filter(([b]) => a1 >> b & 1), ...DCC_A2.filter(([b]) => a2 >> b & 1)].map(([, n]) => n).join('・');
@@ -1564,6 +1572,7 @@ function render() {
   tile('b-soc', bv && bk[0] >= 0, f(bk && bk[0]), socCls);
   tile('b-cur', bv, f(bk && bk[2], 1)); tile('b-pow', bv, f(bk && bk[3])); tile('b-volt', bv, f(bk && bk[1], 2));
   const bs = (D.batt && D.batt.b) || [null, null, null];
+  const stby = battStandby(bs), stbyNo = [1, 2, 3].filter(n => stby[n - 1]).join('・');
   let protN = 0;
   $('b-rows').innerHTML = [0, 1, 2].map(i => {
     const x = bs[i], sel = i === btSel ? ' sel' : '';
@@ -1571,10 +1580,10 @@ function render() {
     if (x[11] || x[12]) protN++;
     const ratio = bv && Math.abs(bk[2]) > 0.3 ? f(x[2] / bk[2] * 100) + '%' : '-';
     return `<tr class="row${sel}" data-i="${i}"><td>${i + 1}</td><td>${x[0]}%</td><td>${f(x[1], 2)}</td><td>${f(x[2], 1)}</td>` +
-      `<td>${ratio}</td><td class="${ok(x[7]) ? tempCls(x[7], btWarn, btAlarm, true) : ''}">${f(x[7])}</td>` +
+      `${stby[i] ? '<td class="stby">待機</td>' : `<td>${ratio}</td>`}<td class="${ok(x[7]) ? tempCls(x[7], btWarn, btAlarm, true) : ''}">${f(x[7])}</td>` +
       `<td class="${ok(x[8]) ? tempCls(x[8], btWarn, btAlarm, true) : ''}">${f(x[8])}</td><td>${x[9] >= 0 ? x[9] + 'mV' : '-'}</td></tr>`;
   }).join('');
-  txt('b-note', bv ? `保護・警告：${protN ? 'あり（詳細を確認）' : 'なし'} ／ ${bk[10]}台並列。SOC は残量の合計 ÷ 容量の合計。` +
+  txt('b-note', bv ? `保護・警告：${protN ? 'あり（詳細を確認）' : 'なし'} ／ ${stbyNo ? `電池 ${stbyNo} は待機中 ／ ` : ''}${bk[10]}台並列。${stbyNo ? '' : 'SOC は残量の合計 ÷ 容量の合計。'}` +
     (ok(bk[11]) ? `電圧差 ${bk[11]} mV` : '') : '電池に接続していません。');
   const x = bs[btSel];
   if (!x) {
@@ -1585,7 +1594,7 @@ function render() {
     const cells = x[16] || [];
     txt('b-cells', (cells.length ? cells.map(c => c.toFixed(3)).join('   ') : '-') + '  V');
     if (x[3] === null) txt('b-info', '詳しい値は本体のファームを新しくすると出ます。');
-    else txt('b-info', `状態 ${LT_STATE[x[13]] || '不明'} ・ 保護 ${protText(x[11]) || 'なし'}${x[14] ? '（放電停止）' : ''} ・ 故障 ${x[12] ? 'あり' : 'なし'} ・ ` +
+    else txt('b-info', `状態 ${!stby[btSel] ? LT_STATE[x[13]] || '不明' : x[13] === 4 ? '待機（充電禁止）' : '待機'} ・ 保護 ${protText(x[11]) || 'なし'}${x[14] ? '（放電停止）' : ''} ・ 故障 ${x[12] ? 'あり' : 'なし'} ・ ` +
       `バランサー ${x[10] ? '作動中' : '停止'} ・ サイクル ${x[6]} ・ SOH ${x[3]}% ・ 残量 ${f(x[4], 1)} / ${f(x[5])} Ah` +
       (ok(x[15]) ? ` ・ 累計放電 ${f(x[15])} Ah` : ''));
   }
