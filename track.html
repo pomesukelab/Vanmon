@@ -13,6 +13,7 @@
   どちらの CSV かはファイル名ではなく 1 行目のヘッダーで見分ける（iPhone の「ファイル」ではフォルダー名が渡らないため）。
   電源が急に切れると最後の行が途中で切れることがあるので、欄の数が足りない行・時刻の読めない行は捨てる。
   色は本体の vm_ui_priv.h の C_* と vm_series.c の系列の色（発電 #4ADE80・消費 #F87171・電池残量 #2DD4BF）に合わせた。
+  ?app を付けると、ウェブアプリ（index.html）の枠の中で動く：日の一覧と点を親のページから postMessage でもらう（親が本体から Bluetooth で読む）。
   URL の後ろに ?demo を付けると、作り物の 2 日分で画面だけ見られる。
 -->
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -84,6 +85,7 @@
   #readout .k { color:var(--muted); font-size:12px; }
   #readout .v { font-weight:600; }
 
+  body.app #top, body.app #intro { display:none !important; }   /* 見出しと閉じるは親のページが出す */
   @media (min-width: 960px) {
     main { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items:start; }
     #intro, #daycard, #msgcard { grid-column:1 / -1; }
@@ -165,6 +167,9 @@ const MOVE_KMH = 5;         // 本体と同じ「動いている」の境目
 const MAX_JUMP_KMH = 250;   // これより速い飛びは GPS の誤りとして距離に数えない
 const SER_GAP_S = 600;      // グラフの線をつながない間隔
 const $ = id => document.getElementById(id);
+const APP = /[?&]app\b/.test(location.search) && window.parent !== window;   // ウェブアプリの枠の中
+if (APP) document.body.classList.add('app');
+let appDist = {};           // APP：本体が数えた日ごとの距離（m。間引く前の全部の行から）
 
 /* days[YYYYMMDD] = { track:[{t,lat,lon,sp,soc,gen,load}], graph:[{t,soc,gen,load}] }、t は 1970 からの秒（ローカル時刻として読む） */
 let days = {};
@@ -341,11 +346,12 @@ function selectDay(k) {
   cur = dayStat(k);
   cursorT = null;
   ['mapcard', 'sumcard', 'graphcard'].forEach(id => $(id).classList.remove('hidden'));
+  if (appDist[k]) cur.dist = appDist[k];
   $('s-dist').innerHTML = cur.d.track.length ? `${fmtKm(cur.dist)}<span class="u">km</span>` : '--';
   $('s-time').textContent = cur.d.track.length ? fmtDur(cur.drive) : '--';
   $('s-wh').innerHTML = cur.wh === null ? '--' : `${Math.round(cur.wh)}<span class="u">Wh</span>`;
   $('s-soc').innerHTML = cur.smin === null ? '--' : `${Math.round(cur.smin)}〜${Math.round(cur.smax)}<span class="u">%</span>`;
-  $('s-src').textContent = cur.src === 'track'
+  $('s-src').textContent = APP ? '発電量と電池は走行記録の点から数えました（自宅にいた時間は入りません）。' : cur.src === 'track'
     ? '発電量と電池は走行記録の点から数えました（自宅にいた時間は入りません。graph の CSV も選ぶと 1 日分になります）。'
     : '発電量と電池はグラフの記録（1 分ごと・自宅にいた時間も含む）から数えました。';
   $('gpx').disabled = !cur.d.track.length;
@@ -646,6 +652,42 @@ for (const b of $('cmode').children) b.onclick = () => {
 };
 let rzT = 0;
 window.addEventListener('resize', () => { clearTimeout(rzT); rzT = setTimeout(() => { if (!cur) return; if (map) map.invalidateSize(); drawGraph(); if (!hasLeaflet) drawFallback(); }, 150); });
+
+/* ---- ?app：親のページ（index.html）から一覧と点をもらう ---- */
+let appWant = null;
+function appOpen(k) {
+  appWant = k;
+  for (const b of $('days').children) b.classList.toggle('on', b.dataset.k === k);
+  if (days[k]) { selectDay(k); return; }
+  window.parent.postMessage({ t: 'open', day: +k }, location.origin);
+}
+function appList(list) {
+  const box = $('days'); box.innerHTML = '';
+  for (const [d, m] of list) {
+    const k = String(d), b = document.createElement('button');
+    appDist[k] = m; b.dataset.k = k;
+    b.innerHTML = `${keyLabel(k)}<small class="num">${fmtKm(m)} km</small>`;
+    b.onclick = () => appOpen(k);
+    box.appendChild(b);
+  }
+  $('daycard').classList.remove('hidden');
+  if (list.length) appOpen(String(list[0][0]));
+}
+function appDay(day, pts) {
+  const k = String(day), t0 = new Date(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8)).getTime() / 1000;
+  days[k] = { track: dedupSort(pts.filter(p => p[1] !== null).map(p => ({ t: t0 + p[0], lat: p[1], lon: p[2], sp: p[3], soc: p[4], gen: p[5], load: p[6] }))), graph: [] };
+  if (appWant !== k) return;
+  if (!days[k].track.length) { delete days[k]; showMsg('この日は位置の記録がありません。', true); return; }
+  $('msgcard').classList.add('hidden');
+  selectDay(k);
+}
+if (APP) {
+  window.addEventListener('message', ev => {
+    if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data) return;
+    if (ev.data.t === 'list') appList(ev.data.days); else if (ev.data.t === 'day') appDay(ev.data.day, ev.data.pts);
+  });
+  window.parent.postMessage({ t: 'ready' }, location.origin);
+}
 
 /* ---- ?demo：作り物の 2 日分（本物の位置ではない、海の上の架空の道） ---- */
 function demo() {

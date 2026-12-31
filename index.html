@@ -18,6 +18,9 @@
   iPhone の位置を送る命令（loc）は 0.6.17 から。それより前のファームでは、位置を送るボタンだけを使えなくする。
   0.6.28 から本体は GPS の位置を優先し、ページ 11 の l（0 なし・1 手入力・2 最後に取れた GPS・3 いま取れている GPS）で今の場所の決まり方を渡す。それより前は 0 か 1 だけ。
   空調（0.6.18 から）：命令 ac・ir（main/phone_cmd.h）。車内のページの "ac" が無い本体には「0.6.18 以上にすると」と出す。
+  GPS の受信状況（0.6.35 から）：ページ 28（main/phone_json.c の phone_json_gps）。設定の「GPS とラジオ」の節で読む。座標は来ない。
+  走行記録（0.6.35 から）：命令 {"c":"trk","a":0 か 日付} で頼み、ページ 29（一覧）と 30（1 日の点。"b" = かけらの番号）をバイト列で読む
+  （main/track.c の track_phone_page、main/track_fmt.h）。地図とグラフは track.html?app を枠の中に出し、postMessage で渡す。点はこの画面の中だけに置く。
   Claude への質問（0.6.19 から）：ask・askgo（main/ask_rx.h）で文を渡し、ページ 19〜27 で返事を読む。API キーは本体だけが持つ。
   機器の操作を頼むと、返事に「頼まれた操作」が付く：このアプリの確認の画面で押したときだけ、いつもの命令（chg_max・ac・ir）を送る。
   0.6.0 より前のファームはページを知らないので、前からの状態の JSON（k = 0）だけで出せる所を出す。
@@ -80,17 +83,18 @@
   .warnc { color:var(--warn) !important; } .alarmc { color:var(--alarm) !important; } .coldc { color:var(--cold) !important; } .okc { color:var(--ok) !important; }
 
   /* ホーム */
-  #pg-home .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px;
-    grid-template-areas: "soc gen" "load cab" "remain remain" "inv dcc" "sol out" "co2 co2"; }
-  #h-soc { grid-area:soc; } #h-gen { grid-area:gen; } #h-load { grid-area:load; } #h-cab { grid-area:cab; } #h-remain { grid-area:remain; }
+  #pg-home .grid { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:8px;
+    grid-template-areas: "soc soc soc gen gen gen" "bat bat bat inv inv inv" "dcc dcc dcc sol sol sol" "cab cab out out co2 co2"; }
+  #h-soc { grid-area:soc; } #h-gen { grid-area:gen; } #h-bat { grid-area:bat; } #h-cab { grid-area:cab; }
   #h-inv { grid-area:inv; } #h-dcc { grid-area:dcc; } #h-sol { grid-area:sol; } #h-out { grid-area:out; } #h-co2 { grid-area:co2; }
   .envv { font-weight:700; font-size:34px; line-height:1.1; }
+  #pg-home .k { white-space:nowrap; } #pg-home .k b { font-weight:600; color:var(--text); }
+  /* 背の低い縦の画面（ブラウザーのバーがある iPhone）でも、下の段まで送らずに見えるように詰める */
+  @media (orientation:portrait) and (max-height:740px) {
+    #pg-home .tile { min-height:96px; padding:7px 12px; } #pg-home .v { font-size:32px !important; }
+    #pg-home .envv { font-size:27px !important; } #pg-home .envv ~ .envv { font-size:20px !important; }
+  }
   #h-co2.alarm { background:#2A1818; border-color:var(--alarm); }
-  .remain { display:flex; justify-content:space-between; gap:8px; align-items:baseline; font-size:15px; color:var(--text2); padding-right:14px; }
-  .remain b { font-weight:400; color:var(--text); }
-  .bar { height:9px; background:var(--track); border-radius:5px; overflow:hidden; margin-top:9px; }
-  .bar > div { height:100%; width:0; background:var(--ok); border-radius:5px; transition:width .4s; }
-  .sub1 { font-size:18px; font-weight:600; margin-top:2px; }
   .sub2 { font-size:13px; color:var(--text2); }
   .sw { width:46px; height:26px; border-radius:13px; background:#3A404A; position:relative; flex:none; }
   .sw i { position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#9AA3AE; transition:left .2s; }
@@ -222,6 +226,10 @@
   #aled input { width:100%; max-width:none; } #aled input[type=time] { font-size:30px; font-weight:700; text-align:center; color-scheme:dark; }
 
   /* 確認の画面（本体の dlg と同じ） */
+  #trk { position:fixed; inset:0; z-index:50; background:var(--bg); display:flex; flex-direction:column; }
+  #trk .bar0 { display:flex; align-items:center; gap:10px; padding:calc(var(--sat) + 8px) 12px 8px; border-bottom:1px solid var(--line); }
+  #trk .bar0 b { font-size:17px; } #trk .bar0 span { flex:1; font-size:13px; color:var(--text2); }
+  #trk iframe { flex:1; width:100%; border:0; background:var(--bg); }
   dialog { background:var(--dialog); color:var(--text); border:1px solid var(--border); border-radius:14px; padding:18px; width:min(92vw, 420px); }
   dialog::backdrop { background:rgba(0,0,0,.6); }
   dialog h2 { font-size:19px; margin:0 0 10px; line-height:1.4; }
@@ -264,13 +272,15 @@
     main { padding-bottom:16px; }
     .banner.rain br { display:none; } .banner.rain .s { margin-left:10px; } .banner { padding:6px 12px; }
     #toast { bottom:20px; }
-    /* 本体と同じ形：左は 上のタイル・残量の帯・下のタイル、右の列は 車内・車外・CO2 を同じ高さで（20 px の行で割り付け） */
-    #pg-home .grid { grid-template-columns:1fr 1fr 1fr .9fr; grid-template-areas:none; grid-auto-rows:20px; }
-    #pg-home .tile { min-height:0; }
-    #h-soc { grid-area:1 / 1 / span 6 / span 1; } #h-gen { grid-area:1 / 2 / span 6 / span 1; } #h-load { grid-area:1 / 3 / span 6 / span 1; }
-    #h-remain { grid-area:7 / 1 / span 3 / span 3; }
-    #h-inv { grid-area:10 / 1 / span 6 / span 1; } #h-dcc { grid-area:10 / 2 / span 6 / span 1; } #h-sol { grid-area:10 / 3 / span 6 / span 1; }
-    #h-cab { grid-area:1 / 4 / span 5 / span 1; } #h-out { grid-area:6 / 4 / span 5 / span 1; } #h-co2 { grid-area:11 / 4 / span 5 / span 1; }
+    /* 本体と同じ形：左は 上のタイル・下のタイル（残量の帯は無くした）、右の列は 車内・車外・CO2 を同じ高さで（16 px の行で割り付け） */
+    #pg-home .grid { grid-template-columns:repeat(3, minmax(0, 1fr)) minmax(0, .9fr); grid-template-areas:none; grid-auto-rows:16px; }
+    #pg-home .v { font-size:34px; }
+    #pg-home .tile { min-height:0; } #h-dcc.chev::after { content:none; }   /* 状態の字（オルタ直結）と重なるので › を出さない */
+    #pg-home .sub2 { font-size:12px; white-space:nowrap; }
+    #pg-home .envv { font-size:26px !important; } #pg-home .envv ~ .envv { font-size:20px !important; }
+    #h-soc { grid-area:1 / 1 / span 6 / span 1; } #h-gen { grid-area:1 / 2 / span 6 / span 1; } #h-bat { grid-area:1 / 3 / span 6 / span 1; }
+    #h-inv { grid-area:7 / 1 / span 6 / span 1; } #h-dcc { grid-area:7 / 2 / span 6 / span 1; } #h-sol { grid-area:7 / 3 / span 6 / span 1; }
+    #h-cab { grid-area:1 / 4 / span 4 / span 1; } #h-out { grid-area:5 / 4 / span 4 / span 1; } #h-co2 { grid-area:9 / 4 / span 4 / span 1; }
     .grid4 { grid-template-columns:repeat(4, 1fr); }
     .lights { grid-template-columns:1fr 1fr 1fr; }
     .rlist { grid-template-columns:repeat(4, 1fr); }
@@ -304,30 +314,27 @@
   <!-- ホーム（本体のホームと同じタイル） -->
   <section class="page" id="pg-home">
     <div class="grid">
-      <div class="card tile tap chev" id="h-soc" data-go="batt"><span class="k">SOC</span><span class="v num"><span id="h-soc-v">--</span><span class="u">%</span></span></div>
-      <div class="card tile tap chev" id="h-gen" data-go="chg"><span class="k">発電</span><span class="v num"><span id="h-gen-v">--</span><span class="u">W</span></span></div>
-      <div class="card tile tap chev" id="h-load" data-go="inv"><span class="k">消費</span><span class="v num"><span id="h-load-v">--</span><span class="u">W</span></span></div>
+      <div class="card tile tap chev" id="h-soc" data-go="batt"><span class="k">SOC</span><span class="v num"><span id="h-soc-v">--</span><span class="u">%</span></span><span class="sub2 num" id="h-remain-t">残量 --</span></div>
+      <div class="card tile tap chev" id="h-gen" data-go="chg"><span class="k">発電</span><span class="v num"><span id="h-gen-v">--</span><span class="u">W</span></span><span class="sub2 num">走行充電器 <span id="h-gen-temp">--</span></span></div>
+      <div class="card tile tap chev" id="h-bat" data-go="batt"><span class="k">バッテリー <b id="h-bat-st"></b></span><span class="v num"><span id="h-bat-v">--</span><span class="u">W</span></span>
+        <span class="sub2 num"><span id="h-eta"></span><br><span id="h-load-t">車の消費 --</span></span></div>
       <div class="card tile tap chev" id="h-cab" data-go="room"><span class="k">車内</span>
         <span><span class="envv num" id="h-cab-t">--</span><span class="u">℃</span><br><span class="envv num" style="font-size:26px" id="h-cab-h">--</span><span class="u">%</span></span></div>
-      <div class="card tap chev" id="h-remain" data-go="batt">
-        <div class="remain"><span id="h-remain-t">合計残量 --</span><b id="h-eta"></b></div>
-        <div class="bar"><div id="h-bar"></div></div>
-      </div>
       <div class="card tile tap" id="h-inv">
         <div class="invrow"><span class="k">インバーター</span><span class="sw" id="h-inv-sw"><i></i></span></div>
         <span class="v num" style="font-size:34px"><svg class="plug" id="h-inv-icon" viewBox="0 0 24 24"><path d="M16 7V3h-2v4h-4V3H8v4H7a1 1 0 0 0-1 1v4a6 6 0 0 0 5 5.9V21h2v-3.1A6 6 0 0 0 18 12V8a1 1 0 0 0-1-1h-1z"/></svg><span id="h-inv-w">--</span><span class="u">W</span></span>
-        <span><span class="sub1" id="h-inv-st">不明</span><br><span class="sub2" id="h-inv-t">本体 --</span></span>
+        <span class="sub2"><b id="h-inv-st">不明</b> ・ <span id="h-inv-t">本体 --</span></span>
       </div>
-      <div class="card tile tap chev" id="h-dcc" data-go="chg"><span class="k">走行充電器</span>
+      <div class="card tile tap chev" id="h-dcc" data-go="chg"><span class="k">走行充電器 <b id="h-dcc-st">未接続</b></span>
         <span class="v num" style="font-size:34px"><span id="h-dcc-w">--</span><span class="u">W</span></span>
-        <span><span class="sub1" id="h-dcc-st">未接続</span><br><span class="sub2"><span id="h-dcc-sub">--</span><span id="h-dcc-temp"></span></span></span></div>
-      <div class="card tile tap chev" id="h-sol" data-go="sol"><span class="k">ソーラー</span>
+        <span class="sub2"><span id="h-dcc-sub">--</span><span id="h-dcc-temp"></span></span></div>
+      <div class="card tile tap chev" id="h-sol" data-go="sol"><span class="k">ソーラー <b id="h-sol-st">未登録</b></span>
         <span class="v num" style="font-size:34px"><span id="h-sol-w">--</span><span class="u">W</span></span>
-        <span><span class="sub1" id="h-sol-st">未登録</span><br><span class="sub2" id="h-sol-sub">--</span></span></div>
+        <span class="sub2" id="h-sol-sub">--</span></div>
       <div class="card tile tap chev" id="h-out" data-go="room"><span class="k">車外</span>
         <span><span class="envv num" id="h-out-t">--</span><span class="u">℃</span><br><span class="envv num" style="font-size:26px" id="h-out-h">--</span><span class="u">%</span></span></div>
       <div class="card tile tap" id="h-co2" data-go="room"><div class="invrow"><span class="k">CO2</span><span class="k" id="h-co2-l"></span></div>
-        <span class="v num"><span id="h-co2-v">--</span><span class="u">ppm</span></span></div>
+        <span><span class="envv num" id="h-co2-v">--</span><br><span class="u" style="margin-left:0">ppm</span></span></div>
     </div>
   </section>
 
@@ -559,6 +566,12 @@
     <div class="card sec" data-sec="gps">
       <button class="sech" aria-expanded="false"><span>GPS とラジオ</span></button>
       <div class="secb hidden"><p class="p" data-msg></p><div class="hidden" data-ctl>
+        <div class="setc"><div class="l"><span>GPS の受信状況</span><b id="gp-st">--</b></div><div id="gp-rows">
+          <div class="setr"><span class="l">衛星（使用中 / 見えている）</span><span class="rv num" id="gp-sat">--</span></div>
+          <div class="setr"><span class="l">誤差の目安</span><span class="rv num" id="gp-acc">--</span></div>
+          <div class="setr"><span class="l">いちばん強い信号</span><span class="rv num" id="gp-snr">--</span></div>
+          <div class="setr"><span class="l">受信が続いている時間</span><span class="rv num" id="gp-for">--</span></div>
+          <div class="note" id="gp-sys"></div></div></div>
         <div class="setr"><span class="l">GPS を車向けにする</span><button class="sw" data-sw="gps0" role="switch" aria-label="GPS を車向けにする"><i></i></button></div>
         <div class="setr"><span class="l">GPS の赤いランプを点ける</span><button class="sw" data-sw="gps1" role="switch" aria-label="GPS の赤いランプを点ける"><i></i></button></div>
         <div class="setr" id="dcr-row"><span class="l">衛星の災危通報を受ける</span><button class="sw" data-sw="gps2" role="switch" aria-label="衛星の災危通報を受ける"><i></i></button></div>
@@ -606,8 +619,10 @@
     <div class="gap"></div>
     <div class="card">
       <div style="font-size:16px;font-weight:600;margin-bottom:4px">走行記録</div>
-      <p class="p">本体の microSD の走行記録（走った道と、電池・発電・消費）を、地図とグラフで見ます。Bluetooth はいりません（Safari でも開けます）。</p>
-      <a class="btn sub" href="track.html" style="display:inline-block;text-decoration:none;text-align:center">走行記録を見る</a>
+      <p class="p">走った道と、電池・発電・消費を、地図とグラフで見ます。本体から Bluetooth で読みます。地図の絵にはネットが要ります。</p>
+      <button class="btn" id="trk-open">本体の走行記録を見る</button>
+      <p class="p warnc hidden" id="trk-old">本体を 0.6.35 以上にすると、ここから見られます。</p>
+      <p class="note">SD カードの CSV から見るときは <a href="track.html" style="color:var(--cold)">ファイルを選んで見る</a>（Bluetooth はいりません）。</p>
     </div>
     <div class="gap"></div>
     <div class="card">
@@ -646,6 +661,8 @@
   <p class="p alarmc" id="ae-err" style="min-height:20px"></p>
   <div class="btns" style="margin-top:6px"><button class="btn del" id="ae-del" style="margin-right:auto">削除</button><button class="btn sub" id="ae-cancel">やめる</button><button class="btn" id="ae-save">保存</button></div>
 </dialog>
+<!-- 走行記録（track.html を枠の中に出す。Bluetooth のつながりはこのページが持ったまま） -->
+<div id="trk" class="hidden"><div class="bar0"><b>走行記録</b><span id="trk-st"></span><button class="btn sub" id="trk-close">閉じる</button></div></div>
 <div id="toast"></div>
 <!-- 画面を暗くしない：Wake Lock が使えないときの代わり（無音の黒い動画を見えない大きさで流し続ける） -->
 <video id="wake-video" muted playsinline loop preload="auto" aria-hidden="true"
@@ -1116,6 +1133,102 @@ function takeLegacy(j) {
   D.at = Date.now();
 }
 
+// ---------- 走行記録（0.6.35） ----------
+const TRK_VER = 6035, PG_TRKL = 29, PG_TRK = 30;        // main/ble_app.h
+let trkFrame = null, trkRun = 0;                        // 開いている枠と、いまの読み込みの番号（新しい頼みと閉じるで変わる）
+const trkOld = () => { if (demo) return false; const n = verNum(D.home && D.home.v); return legacy || (n !== null && n < TRK_VER); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function readBin(k, b = 0) {                      // ページの切り替えと読み取りは、readPage と同じく 1 つの gatt() で
+  if (!chCmd) throw new Error('本体との接続が切れました。つながってから、もう一度選んでください');
+  const v = await gatt(async () => { await chCmd.writeValue(enc({ c: 'pg', a: k, b })); return chStat.readValue(); });
+  return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+}
+const le = (u, at, n) => { let v = 0; for (let i = n - 1; i >= 0; i--) v = v * 256 + u[at + i]; return v; };
+function trkList(u) {                                   // {st, days:[[日, m],…]}
+  if (u.length < 4 || u[0] !== 0x4C || u[1] !== 1) return null;
+  const days = []; for (let i = 0; i < u[3] && 12 + i * 8 <= u.length; i++) days.push([le(u, 4 + i * 8, 4), le(u, 8 + i * 8, 4)]);
+  return { st: u[2], days };
+}
+function trkHead(u) {
+  if (u.length < 16 || u[0] !== 0x54 || u[1] !== 1) return null;
+  return { st: u[2], day: le(u, 4, 4), i: le(u, 8, 2), n: le(u, 10, 2), seq: le(u, 12, 2), pts: le(u, 14, 2), data: u.subarray(16) };
+}
+function trkDecode(u) {                                 // [[その日の秒, 緯度, 経度, km/h, %, 発電 W, 消費 W],…]。無い値は null（形は main/track_fmt.h）
+  const out = []; let p = 0, sod = 0, la = 0, lo = 0;
+  const vr = () => { let v = 0, m = 1, c; do { if (p >= u.length) throw new Error('走行記録の形が違います'); c = u[p++]; v += (c & 127) * m; m *= 128; } while (c & 128); return v; };
+  const zz = () => { const v = vr(); return v % 2 ? -(v + 1) / 2 : v / 2; };
+  while (p < u.length) {
+    const h = vr(); sod += Math.floor(h / 2);
+    let pos = null; if (h % 2) { la += zz(); lo += zz(); pos = [la / 1e5, lo / 1e5]; }
+    if (p + 2 > u.length) throw new Error('走行記録の形が違います');
+    const sp = u[p++], so = u[p++], g = vr(), l = vr();
+    out.push([sod, pos && pos[0], pos && pos[1], sp === 255 ? null : sp, so === 255 ? null : so / 2, g ? g - 1 : null, l ? l - 1 : null]);
+  }
+  return out;
+}
+const trkPost = m => { if (trkFrame && trkFrame.contentWindow) trkFrame.contentWindow.postMessage(m, location.origin); };
+const trkSt = (t, bad) => txt('trk-st', t, bad ? 'warnc' : '');
+// 本体に頼み、できるまで待つ。test(読んだもの) が真になったら返す
+async function trkAsk(run, day, page, parse, test) {
+  const r = await send({ c: 'trk', a: day });
+  if (!r.ok) throw new Error(r.msg || '接続していません');
+  for (const t0 = Date.now(); Date.now() - t0 < 60000; await sleep(400)) {
+    if (run !== trkRun) return null;
+    const x = parse(await readBin(page));
+    if (x && test(x)) return x;
+  }
+  throw new Error('本体が 60 秒たっても読み終わりません');
+}
+async function trkLoadList() {
+  const run = ++trkRun;
+  trkSt('一覧を読んでいます…');
+  try {
+    const x = await trkAsk(run, 0, PG_TRKL, trkList, x => x.st !== 1);   // 1 = 一覧を作っている（VM_TRK_LISTING）
+    if (!x || run !== trkRun) return;
+    if (!x.days.length) { trkSt(x.st === 0 ? '本体に SD カードがありません' : '走行記録がまだありません', true); return; }
+    trkSt(''); trkPost({ t: 'list', days: x.days });
+  } catch (e) { if (run === trkRun) trkSt('✗ ' + e.message, true); }
+}
+async function trkLoadDay(day) {
+  const run = ++trkRun;
+  trkSt('SD カードから読んでいます…');
+  try {
+    for (let again = 0; again < 3; again++) {
+      const h = await trkAsk(run, day, PG_TRK, trkHead, x => x.day === day && x.st !== 1);   // 1 = 読んでいる、2 = 読めた（VM_TRK_LD_*）
+      if (!h || run !== trkRun) return;
+      if (h.st !== 2) throw new Error('この日の記録を読めませんでした');
+      const parts = [h.data]; let ok = true;
+      for (let i = 1; i < h.n && ok; i++) {
+        trkSt(`受け取っています… ${Math.round(i / h.n * 100)}%`);
+        const x = trkHead(await readBin(PG_TRK, i));
+        if (run !== trkRun) return;
+        ok = !!x && x.seq === h.seq && x.day === day && x.i === i;
+        if (ok) parts.push(x.data);
+      }
+      if (!ok) continue;                                // 途中で本体が別のものを読んだ：初めから
+      const all = new Uint8Array(parts.reduce((s, x) => s + x.length, 0)); let at = 0;
+      for (const x of parts) { all.set(x, at); at += x.length; }
+      const pts = trkDecode(all);
+      if (pts.length !== h.pts) throw new Error('走行記録の数が合いません');
+      trkSt(''); trkPost({ t: 'day', day, pts });
+      return;
+    }
+    throw new Error('読んでいる途中で記録が変わりました。もう一度選んでください');
+  } catch (e) { if (run === trkRun) { trkSt('✗ ' + e.message, true); trkPost({ t: 'fail', day }); } }
+}
+function trkOpen() {
+  if (!demo && !chStat) { toast('先に本体と接続してください'); return; }
+  trkFrame = document.createElement('iframe');
+  trkFrame.title = '走行記録'; trkFrame.src = 'track.html?app' + (demo ? '&demo' : '');
+  $('trk').appendChild(trkFrame); show('trk', true); trkSt(demo ? 'デモの記録です' : '開いています…');
+}
+function trkClose() { trkRun++; show('trk', false); if (trkFrame) { trkFrame.remove(); trkFrame = null; } }
+window.addEventListener('message', ev => {
+  if (!trkFrame || ev.source !== trkFrame.contentWindow || ev.origin !== location.origin || !ev.data || demo) return;
+  if (ev.data.t === 'ready') trkLoadList(); else if (ev.data.t === 'open') trkLoadDay(+ev.data.day);
+});
+$('trk-open').onclick = trkOpen; $('trk-close').onclick = trkClose;
+
 // ---------- 命令 ----------
 // 結果：{"id":..,"ok":..,"msg":..}。0.6.6 からの読み取りは、その前の数件を "rs":[{..},..] に足して返す
 // （notify の無い環境で、待っている命令の結果が次の命令で消えないように）。自分の id の結果だけを受け取る
@@ -1415,15 +1528,17 @@ function render() {
 
   // ---- ホーム ----
   tile('h-soc-v', bv && bk[0] >= 0, f(bk && bk[0]), socCls);
+  $('trk-open').disabled = trkOld(); show('trk-old', trkOld());
   tile('h-gen-v', ok(h.gen), String(h.gen));
-  tile('h-load-v', ok(h.load), f(h.load));
-  if (bv) {
-    txt('h-remain-t', ok(bk[4]) ? `合計残量 ${f(bk[4])} / ${f(bk[5])} Ah` : '合計残量 --');
-    txt('h-eta', fmtEta(bk[8], bk[9] || 0));
-  } else { txt('h-remain-t', '合計残量 --（電池に未接続）'); txt('h-eta', ''); }
-  const bar = $('h-bar');
-  bar.style.width = (bv ? Math.max(0, Math.min(100, Math.round(bk[0]))) : 0) + '%';
-  bar.style.background = !bv ? 'var(--dim)' : bk[0] < socWarn ? 'var(--alarm)' : bk[0] < 40 ? 'var(--warn)' : 'var(--ok)';
+  txt('h-gen-temp', d ? `${d[3]}℃` : '--', d ? tempCls(d[3], dtWarn, dtAlarm, false) : '');
+  txt('h-remain-t', bv && ok(bk[4]) ? `残量 ${f(bk[4])} / ${f(bk[5])} Ah` : '残量 --');
+  // 電池に出入りする電力：入っている時は +（充電中）、出ている時は −（放電中）。本体の bank の w のまま
+  const bw = bv && ok(bk[3]) ? Math.round(bk[3]) : null;
+  tile('h-bat-v', bw !== null, bw > 0 ? `+${bw}` : bw < 0 ? `−${-bw}` : '0');
+  txt('h-bat-st', bw === null ? '' : bw > 0 ? '充電中' : bw < 0 ? '放電中' : '出入りなし', bw > 0 ? 'okc' : bw < 0 ? 'warnc' : '');
+  const nSet = (h.dev || []).slice(0, 3).filter(v => v >= 0).length;   // 登録した電池。つながらない電池があれば、足りないと分かるように出す
+  txt('h-eta', !bv ? '電池に未接続' : bk[10] < nSet ? `${nSet} 台中 ${bk[10]} 台の分だけ` : fmtEta(bk[8], bk[9] || 0));
+  txt('h-load-t', `車の消費 ${ok(h.load) ? `約 ${f(h.load)} W` : '--'}`);   // 本体の概算（充電器の出力 − 電池に入る分）
   const invOn = inv[0] === 1;
   $('h-inv-sw').classList.toggle('on', invOn);
   $('h-inv-icon').classList.toggle('on', invOn);
@@ -1624,9 +1739,12 @@ function renderSet() {
 }
 
 // ---------- 本体の設定（0.6.8。命令の表は main/phone_cmd.h、ページの並びは main/phone_json.c の 0010〜） ----------
-const PC = { set: 10, other: 11, alarm: 12, voice: 14, tt: 18 }, N_PC_ALARM = 2, N_PC_VOICE = 4;   // main/ble_app.h の BLE_APP_PG_SET〜
+const PC = { set: 10, other: 11, alarm: 12, voice: 14, tt: 18, gps: 28 }, N_PC_ALARM = 2, N_PC_VOICE = 4;   // main/ble_app.h の BLE_APP_PG_SET〜
 const CFG_VER = 6008;                                   // 0.6.8
 const LOC_VER = 6017;                                   // 0.6.17（iPhone の位置を送る）
+const GPS_VER = 6035;                                   // 0.6.35（GPS の受信状況のページ）
+const GNSS = ['その他', 'GPS', 'GLONASS', 'Galileo', 'BeiDou', 'みちびき', 'NavIC', 'SBAS'];   // VM_GNSS_*
+let CG = null;                                          // GPS の受信状況（最後に読めたページ）
 const LOCP_VER = 6028;                                  // 0.6.28（GPS の位置を優先し、場所の決まり方 l を渡す）
 const DIM_S = [0, 10, 15, 20, 30, 45, 60, 120, 300], STANDBY_S = [0, 30, 40, 60, 120, 300, 600, 1800];   // 本体の VM_DIM_CHOICES・VM_STANDBY_CHOICES
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
@@ -1641,7 +1759,7 @@ let cfgQ = Promise.resolve();                           // 設定の命令は 1 
 const busy = new Set();                                 // 結果を待っている動作のボタン
 
 function cfgReset() {
-  C = CO = CA = CV = CT = null; ttWait = false; $('tt-pass').value = ''; cfgOld = false; cfgOldAt = 0; cfgFails = 0; locOld = false; touching = null;
+  C = CO = CA = CV = CT = CG = null; ttWait = false; $('tt-pass').value = ''; cfgOld = false; cfgOldAt = 0; cfgFails = 0; locOld = false; touching = null;
   for (const h of hold.values()) clearTimeout(h.t);
   hold.clear();
 }
@@ -1677,6 +1795,7 @@ async function pollCfg() {
   cfgFails = 0; cfgOld = false; C = p;
   try {
     if (openSecs.has('etc') || hold.has('wifi')) { const q = await readPage(PC.other); if (q && Array.isArray(q.n)) CO = q; }
+    if (openSecs.has('gps') && !gpsIsOld()) { const q = await readPage(PC.gps); if (q && Array.isArray(q.g)) CG = q; }
     if (openSecs.has('tt') || ttWait) { const q = await readPage(PC.tt); if (q && typeof q.s === 'number') CT = q; }
     if (openSecs.has('al')) {
       const got = new Map(); let head = null;
@@ -1844,6 +1963,7 @@ function renderCfg() {
     (an ? '' : 'Anthropic のキーが未登録なので、Claude とは話せません。') + (ge && an ? '' : 'キーは本体の「設定 → AI」から登録します。'));
   $('ai-say').disabled = busy.has('say');
   if (CA) renderAlarms();
+  renderGps();
   if (CO) renderEtc();
   if (CT) renderTt();
 }
@@ -1869,6 +1989,19 @@ function alarmToggle(i) {
   change(key, val(key) ? 0 : 1);
 }
 
+const gpsIsOld = () => { if (demo) return false; const n = verNum(D.home && D.home.v); return n !== null && n < GPS_VER; };
+function renderGps() {
+  const old = gpsIsOld(), q = !old && CG;
+  show('gp-rows', !!q);
+  if (!q) { txt('gp-st', old ? '本体を 0.6.35 以上にすると出ます' : '読んでいます…', 'dimv'); return; }
+  const [st, used, view, acc, hdop, mode, dur] = q.g;
+  txt('gp-st', ['信号がありません', '通信の速さを探しています', '衛星を探しています', '受信中'][st] || '--', st === 3 ? 'okc' : st ? 'warnc' : 'alarmc');
+  txt('gp-sat', `${ok(used) ? used : '--'} / ${ok(view) ? view : '--'}`);
+  txt('gp-acc', ok(acc) ? `約 ${acc} m${mode === 2 ? '（高さは不明）' : ''}` : ok(hdop) ? `HDOP ${f(hdop, 1)}` : '--');
+  txt('gp-snr', ok(q.b) ? `${q.b} dB-Hz（${q.b >= 40 ? '強い' : q.b >= 30 ? 'ふつう' : '弱い'}）` : '--');   // 40・30 の区切りは目安（未検証）
+  txt('gp-for', !ok(dur) ? '--' : dur < 60 ? `${dur} 秒` : dur < 3600 ? `${Math.floor(dur / 60)} 分` : `${Math.floor(dur / 3600)} 時間 ${Math.floor(dur % 3600 / 60)} 分`);
+  txt('gp-sys', st === 0 ? 'GPS がつながっていないか、電源が入っていません。' : (q.s || []).map(([k, u, n]) => `${GNSS[k] || GNSS[0]} ${u}/${n}`).join(' ・ '));
+}
 function renderEtc() {
   const [ws, wold, mo, dy, h, mi] = CO.w, at = `${mo}/${dy} ${h}:${String(mi).padStart(2, '0')}`;
   txt('et-wx', ws ? `${at} に取りました${wold ? '（古い情報）' : ''}` : CO.wn || (CO.l ? 'まだ取れていません' : '場所がまだ決まっていません'));
@@ -2120,6 +2253,7 @@ function demoCfgFill() {
     if (w > 0 && w < best && (!d || d >> (now.getDay() + k) % 7 & 1)) { best = w; next = i; }
   }
   if (DM.tt.s === TT_CHECK && Date.now() - DM.ttAt > 3000) Object.assign(DM.tt, { s: TT_OK, n: 36, t: [now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes()] });
+  CG = { g: [3, 14, 27, 3, 0.7, 3, 754 + Math.floor(performance.now() / 1000), 31], b: 44, s: [[1, 6, 9], [2, 2, 6], [3, 3, 5], [4, 1, 4], [5, 2, 3]] };
   CT = copy(DM.tt); CT.w = DM.tt.s === TT_OK ? Math.max(0, 33 - Math.floor((Date.now() - DM.ttAt) / 1000)) : 0;
   C = copy(DM.c); CO = copy(DM.o);
   CA = { c: [1, next, next < 0 ? -1 : best], a: copy(DM.a).sort((x, y) => x[1] - y[1]) };
@@ -2166,13 +2300,13 @@ function demoData(t) {
   const w = Math.sin(t / 7) * 3, now = new Date();
   return {
     home: { v: '0.6.0', demo: 1, tm: [now.getHours(), now.getMinutes()], nb: 3,
-      bank: [64, 13.23, +(1.4 + w / 10).toFixed(1), 19 + Math.round(w), 611, 960, 18, 23, 1, 8.2, 3, 10],
+      bank: [64, 13.23, +(43.5 - w / 13).toFixed(1), 576 - Math.round(w), 611, 960, 18, 23, 1, 8.0, 3, 10],   // 発電と消費に合う値
       gen: 736 + Math.round(w * 3), load: 113 + Math.round(w),
       inv: [1, 61, 37], dcc: [606, 8, 41.5, 49, 40], sol: [130, 38.5, 9.2], sset: 1, dset: 1,
       env: [21.4, 45, 866, 8.4, 71, 26.5, 40], th: [20, 1000, 1500, 45, 55, 70, 80], dev: [3, 3, 3, 3, 3], rain: [20, 3, '14:50'] },
-    batt: { b: [[65, 13.23, 0.5, 100, 207.1, 320, 120, 18, 20, 4, 0, 0, 0, 1, 0, 38400, [3.307, 3.310, 3.308, 3.311]],
-                [66, 13.23, 0.5, 100, 211.0, 320, 98, 19, 21, 4, 0, 0, 0, 1, 0, 30210, [3.309, 3.306, 3.310, 3.309]],
-                [66, 13.24, 0.5, 99, 212.9, 320, 101, 21, 23, 3, 0, 0, 0, 1, 0, 31055, [3.310, 3.311, 3.309, 3.310]]] },
+    batt: { b: [[65, 13.23, 14.5, 100, 207.1, 320, 120, 18, 20, 4, 0, 0, 0, 1, 0, 38400, [3.307, 3.310, 3.308, 3.311]],
+                [66, 13.23, 14.5, 100, 211.0, 320, 98, 19, 21, 4, 0, 0, 0, 1, 0, 30210, [3.309, 3.306, 3.310, 3.309]],
+                [66, 13.24, 14.5, 99, 212.9, 320, 101, 21, 23, 3, 0, 0, 0, 1, 0, 31055, [3.310, 3.311, 3.309, 3.310]]] },
     chg: { mx: 40, d: [13.6, 41.5, 49, 14.1, 41.9, 591, 18.2, 0.80, 15, 37, 512, 612, 8, 0, 0], s: [13.6, 9.2, 38.5, 3.38, 130, 9, 118, 214] },
     radio: { r: [3, 4, 4, 40, 14200 + Math.round(w * 300), 0, 2, -1, DEMO_RLIST.length], t: 'YOASOBI - アイドル', e: '' },
     room: { ac: demoAcV, wx: [8.0, 2.0, 1.0, 1], hr: now.getHours(), lights: -1,
