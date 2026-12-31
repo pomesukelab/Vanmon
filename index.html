@@ -413,7 +413,7 @@
     <div class="gap"></div>
     <div class="card rows">
       <span class="rk">通信</span><span class="rv" id="i-link">--</span>
-      <span class="rk">予備</span><span class="rv">SwitchBot の Bot でボタンを押す ・ 未設定</span>
+      <span class="rk">予備</span><span class="rv">SwitchBot のボットで押す ・ 本体の画面から</span>
     </div>
   </section>
 
@@ -666,7 +666,7 @@ const TITLE = { home: 'ホーム', batt: 'バッテリー', chg: '走行充電�
 const R_AREA = ['札幌', '仙台', '東京', '名古屋', '大阪', '広島', '松山', '福岡'];   // 本体の vm_radio.c と同じ順
 const R_RING_MS = 22000;                                // 本体がためられる長さ（PCM のリング、約 22 秒）：棒の長さの目安
 const DEV_NAMES = ['電池 1', '電池 2', '電池 3', '走行充電器', 'ソーラー'];
-const DEV_STATE = ['未登録', '探しています', '接続中…', '通信中', '応答なし'];
+const DEV_STATE = ['未登録', '探しています', '接続中…', '通信中', '応答なし', '空き待ち'];
 const RAIN_TXT = ['', '1 mm/h 未満', '1〜5 mm/h', '5〜10 mm/h', '10〜20 mm/h', '20〜30 mm/h', '30〜50 mm/h', '50〜80 mm/h', '80 mm/h 以上'];
 const RETRY_MS = [3000, 10000, 30000, 60000];          // 自動の再接続の間隔（自動接続が切なら、これで尽きたらやめる。入なら最後の間隔で続ける）
 const CONNECT_TIMEOUT_MS = 20000;                       // iPhone は相手がいないと接続を待ち続けるので、ここで打ち切る
