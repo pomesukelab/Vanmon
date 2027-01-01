@@ -14,6 +14,8 @@
   電源が急に切れると最後の行が途中で切れることがあるので、欄の数が足りない行・時刻の読めない行は捨てる。
   色は本体の vm_ui_priv.h の C_* と vm_series.c の系列の色（発電 #4ADE80・消費 #F87171・電池残量 #2DD4BF）に合わせた。
   ?app を付けると、ウェブアプリ（index.html）の枠の中で動く：日の一覧と点を親のページから postMessage でもらう（親が本体から Bluetooth で読む）。
+  ?home を付けると、本人の Google スプレッドシートに付けたページ（tools/homelog/vanmon_homelog.gs）の枠の中で動く：形は ?app と同じで、
+  1 日の中身は CSV のままもらう。このページの置き場所（GitHub）へは何も送らない。
   塗り地図：走った市町村を塗る。境界は japan-muni.json（tools/gen_munimap.py が作る）で、どの市町村かはこのページの中で調べる
   （位置も市町村も外に送らない。この地図では背景のタイルも取らない）。残すのは日ごとの市町村のコードだけで、この端末の localStorage
   （vm_muni）に置く。走った点は残さない。?paint を付けると塗り地図から開く。
@@ -218,7 +220,9 @@ const MOVE_KMH = 5;         // 本体と同じ「動いている」の境目
 const MAX_JUMP_KMH = 250;   // これより速い飛びは GPS の誤りとして距離に数えない
 const SER_GAP_S = 600;      // グラフの線をつながない間隔
 const $ = id => document.getElementById(id);
-const APP = /[?&]app\b/.test(location.search) && window.parent !== window;   // ウェブアプリの枠の中
+const HOME = /[?&]home\b/.test(location.search) && window.parent !== window;  // スプレッドシートに付けたページの枠の中
+const APP = HOME || /[?&]app\b/.test(location.search) && window.parent !== window;   // ウェブアプリの枠の中（HOME も同じ動き）
+const askParent = m => window.parent.postMessage(m, HOME ? '*' : location.origin);   // 渡すのは「始めた」と日付だけ
 if (APP) document.body.classList.add('app');
 let appDist = {};           // APP：本体が数えた日ごとの距離（m。間引く前の全部の行から）
 
@@ -403,7 +407,7 @@ function selectDay(k) {
   $('s-time').textContent = cur.d.track.length ? fmtDur(cur.drive) : '--';
   $('s-wh').innerHTML = cur.wh === null ? '--' : `${Math.round(cur.wh)}<span class="u">Wh</span>`;
   $('s-soc').innerHTML = cur.smin === null ? '--' : `${Math.round(cur.smin)}〜${Math.round(cur.smax)}<span class="u">%</span>`;
-  $('s-src').textContent = APP ? '発電量と電池は走行記録の点から数えました（自宅にいた時間は入りません）。' : cur.src === 'track'
+  $('s-src').textContent = cur.src === 'track' && APP ? '発電量と電池は走行記録の点から数えました（自宅にいた時間は入りません）。' : cur.src === 'track'
     ? '発電量と電池は走行記録の点から数えました（自宅にいた時間は入りません。graph の CSV も選ぶと 1 日分になります）。'
     : '発電量と電池はグラフの記録（1 分ごと・自宅にいた時間も含む）から数えました。';
   $('gpx').disabled = !cur.d.track.length;
@@ -825,7 +829,7 @@ function scanNext() {
   pst(`本体の記録を読んでいます… ${scanN - scanLeft.length} / ${scanN} 日（${keyLabel(k)}）。途中で閉じても、塗った所は残ります。`);
   if (days[k]) { addDay(k); storeSave(); paintDraw(); setTimeout(scanNext, 0); return; }
   scanOn = k;
-  window.parent.postMessage({ t: 'open', day: +k }, location.origin);
+  askParent({ t: 'open', day: +k });
 }
 function scanGot(k, ok) {
   if (ok) { addDay(k); storeSave(); paintDraw(); scanRow = 0; } else { scanBad++; scanRow++; }
@@ -917,25 +921,36 @@ function appOpen(k) {
   appWant = k;
   for (const b of $('days').children) b.classList.toggle('on', b.dataset.k === k);
   if (days[k]) { selectDay(k); return; }
-  window.parent.postMessage({ t: 'open', day: +k }, location.origin);
+  askParent({ t: 'open', day: +k });
 }
 function appList(list) {
   const box = $('days'); box.innerHTML = '';
   for (const [d, m] of list) {
     const k = String(d), b = document.createElement('button');
     appDist[k] = m; b.dataset.k = k;
-    b.innerHTML = `${keyLabel(k)}<small class="num">${fmtKm(m)} km</small>`;
+    b.classList.toggle('nogps', m === null);            // HOME：グラフの記録だけの日
+    b.innerHTML = `${keyLabel(k)}<small class="num">${m === null ? '道の記録なし' : fmtKm(m) + ' km'}</small>`;
     b.onclick = () => appOpen(k);
     box.appendChild(b);
   }
   $('daycard').classList.remove('hidden');
-  appKeys = list.map(x => String(x[0]));
-  if (view === 'paint') scanStart(); else if (appKeys.length) appOpen(appKeys[0]);
+  appKeys = list.filter(x => x[1] !== null).map(x => String(x[0]));   // 道のある日
+  if (view === 'paint') scanStart(); else if (list.length) appOpen(appKeys[0] || String(list[0][0]));
 }
 function appDay(day, pts) {
   const k = String(day), t0 = new Date(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8)).getTime() / 1000;
   days[k] = { track: dedupSort(pts.filter(p => p[1] !== null).map(p => ({ t: t0 + p[0], lat: p[1], lon: p[2], sp: p[3], soc: p[4], gen: p[5], load: p[6] }))), graph: [] };
-  const has = days[k].track.length > 0;
+  appGot(k);
+}
+function appCsv(d) {
+  const k = String(d.day);
+  days[k] = { track: [], graph: [] };
+  for (const s of [d.track, d.graph]) if (s) parseCsv(s);
+  days[k].track = dedupSort(days[k].track); days[k].graph = dedupSort(days[k].graph);
+  appGot(k);
+}
+function appGot(k) {
+  const has = days[k].track.length > 0 || days[k].graph.length > 0;
   if (scanOn === k) { scanGot(k, true); if (!has) delete days[k]; return; }
   if (!has) delete days[k];
   if (appWant !== k || view !== 'day') return;
@@ -945,12 +960,12 @@ function appDay(day, pts) {
 }
 if (APP) {
   window.addEventListener('message', ev => {
-    if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data) return;
-    if (ev.data.t === 'list') appList(ev.data.days); else if (ev.data.t === 'day') appDay(ev.data.day, ev.data.pts);
+    if (ev.source !== window.parent || !(HOME ? /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(ev.origin) : ev.origin === location.origin) || !ev.data) return;
+    if (ev.data.t === 'list') appList(ev.data.days); else if (ev.data.t === 'day') appDay(ev.data.day, ev.data.pts); else if (ev.data.t === 'csv') appCsv(ev.data);
     else if (ev.data.t === 'fail') { if (scanOn === String(ev.data.day)) scanGot(scanOn, false); }
     else if (ev.data.t === 'off') { offMsg = String(ev.data.msg); pst(offMsg); if (view === 'day') showMsg(String(ev.data.msg), true); }
   });
-  window.parent.postMessage({ t: 'ready' }, location.origin);
+  askParent({ t: 'ready' });
 }
 
 /* ---- ?demo：作り物の 2 日分（本物の位置ではない、海の上の架空の道） ---- */
