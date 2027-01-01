@@ -21,6 +21,7 @@
   GPS の受信状況（0.6.35 から）：ページ 28（main/phone_json.c の phone_json_gps）。設定の「GPS とラジオ」の節で読む。座標は来ない。
   走行記録（0.6.35 から）：命令 {"c":"trk","a":0 か 日付} で頼み、ページ 29（一覧）と 30（1 日の点。"b" = かけらの番号）をバイト列で読む
   （main/track.c の track_phone_page、main/track_fmt.h）。地図とグラフは track.html?app を枠の中に出し、postMessage で渡す。点はこの画面の中だけに置く。
+  走った市町村の塗り地図も track.html の中（?app&paint）。市町村はこの端末の中で調べ、その番号だけを localStorage（vm_muni）に残す。
   Claude への質問（0.6.19 から）：ask・askgo（main/ask_rx.h）で文を渡し、ページ 19〜27 で返事を読む。API キーは本体だけが持つ。
   機器の操作を頼むと、返事に「頼まれた操作」が付く：このアプリの確認の画面で押したときだけ、いつもの命令（chg_max・ac・ir）を送る。
   0.6.0 より前のファームはページを知らないので、前からの状態の JSON（k = 0）だけで出せる所を出す。
@@ -622,6 +623,7 @@
       <div style="font-size:16px;font-weight:600;margin-bottom:4px">走行記録</div>
       <p class="p">走った道と、電池・発電・消費を、地図とグラフで見ます。本体から Bluetooth で読みます。地図の絵にはネットが要ります。</p>
       <button class="btn" id="trk-open">本体の走行記録を見る</button>
+      <button class="btn" id="trk-paint" style="margin-top:8px">走った市町村の塗り地図</button>
       <p class="p warnc hidden" id="trk-old">本体を 0.6.35 以上にすると、ここから見られます。</p>
       <p class="note">SD カードの CSV から見るときは <a href="track.html" style="color:var(--cold)">ファイルを選んで見る</a>（Bluetooth はいりません）。</p>
     </div>
@@ -1224,18 +1226,21 @@ async function trkLoadDay(day) {
     throw new Error('読んでいる途中で記録が変わりました。もう一度選んでください');
   } catch (e) { if (run === trkRun) { trkSt('✗ ' + e.message, true); trkPost({ t: 'fail', day }); } }
 }
-function trkOpen() {
-  if (!demo && !chStat) { toast('先に本体と接続してください'); return; }
+function trkOpen(paint) {                               // 塗り地図は、残してある分をつながっていなくても見られる
+  if (!demo && !chStat && !paint) { toast('先に本体と接続してください'); return; }
   trkFrame = document.createElement('iframe');
-  trkFrame.title = '走行記録'; trkFrame.src = 'track.html?app' + (demo ? '&demo' : '');
+  trkFrame.title = '走行記録'; trkFrame.src = 'track.html?app' + (paint ? '&paint' : '') + (demo ? '&demo' : '');
   $('trk').appendChild(trkFrame); show('trk', true); trkSt(demo ? 'デモの記録です' : '開いています…');
 }
 function trkClose() { trkRun++; show('trk', false); if (trkFrame) { trkFrame.remove(); trkFrame = null; } }
 window.addEventListener('message', ev => {
   if (!trkFrame || ev.source !== trkFrame.contentWindow || ev.origin !== location.origin || !ev.data || demo) return;
-  if (ev.data.t === 'ready') trkLoadList(); else if (ev.data.t === 'open') trkLoadDay(+ev.data.day);
+  if (ev.data.t === 'ready') {
+    if (chStat && !trkOld()) trkLoadList();
+    else { trkSt(''); trkPost({ t: 'off', msg: chStat ? '本体を 0.6.35 以上にすると、本体の記録を足せます。' : '本体とつながっていません。つないでから開き直すと、新しい記録を足します。' }); }
+  } else if (ev.data.t === 'open') trkLoadDay(+ev.data.day);
 });
-$('trk-open').onclick = trkOpen; $('trk-close').onclick = trkClose;
+$('trk-open').onclick = () => trkOpen(false); $('trk-paint').onclick = () => trkOpen(true); $('trk-close').onclick = trkClose;
 
 // ---------- 命令 ----------
 // 結果：{"id":..,"ok":..,"msg":..}。0.6.6 からの読み取りは、その前の数件を "rs":[{..},..] に足して返す

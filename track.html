@@ -14,7 +14,10 @@
   電源が急に切れると最後の行が途中で切れることがあるので、欄の数が足りない行・時刻の読めない行は捨てる。
   色は本体の vm_ui_priv.h の C_* と vm_series.c の系列の色（発電 #4ADE80・消費 #F87171・電池残量 #2DD4BF）に合わせた。
   ?app を付けると、ウェブアプリ（index.html）の枠の中で動く：日の一覧と点を親のページから postMessage でもらう（親が本体から Bluetooth で読む）。
-  URL の後ろに ?demo を付けると、作り物の 2 日分で画面だけ見られる。
+  塗り地図：走った市町村を塗る。境界は japan-muni.json（tools/gen_munimap.py が作る）で、どの市町村かはこのページの中で調べる
+  （位置も市町村も外に送らない。この地図では背景のタイルも取らない）。残すのは日ごとの市町村のコードだけで、この端末の localStorage
+  （vm_muni）に置く。走った点は残さない。?paint を付けると塗り地図から開く。
+  URL の後ろに ?demo を付けると、作り物の 2 日分で画面だけ見られる（塗り地図も作り物で、残さない）。
 -->
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
@@ -85,11 +88,34 @@
   #readout .k { color:var(--muted); font-size:12px; }
   #readout .v { font-weight:600; }
 
+  #vmode { display:flex; }
+  #vmode button { flex:1; padding:8px 10px; font-size:15px; }
+  body:not(.paint) .ponly { display:none !important; }
+  body.paint #intro, body.paint #daycard, body.paint #mapcard, body.paint #sumcard, body.paint #graphcard, body.paint #gpx { display:none !important; }
+  #pmapcard { padding:0; overflow:hidden; }
+  #pmap { height:56vh; min-height:300px; background:#10151C; }
+  #pbar { display:flex; gap:6px 10px; align-items:center; padding:8px 10px; border-top:1px solid var(--line); flex-wrap:wrap; }
+  #pleg { display:flex; gap:10px; font-size:12px; color:var(--muted); margin-left:auto; flex-wrap:wrap; }
+  #pleg i { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-2px; margin-right:4px; }
+  #ppick { padding:0 10px 8px; font-size:15px; min-height:1.4em; }
+  #ptot { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  #ptot .k { color:var(--muted); font-size:12px; }
+  #ptot .v { font-size:24px; font-weight:600; }
+  #ptot .v .u { font-size:14px; color:var(--text2); font-weight:400; margin-left:4px; }
+  #pst { margin-top:6px; }
+  #plist .row { padding:8px 0; border-top:1px solid var(--line); }
+  #plist .row:first-child { border-top:0; }
+  #plist .row b { font-weight:600; }
+  #plist .row .num { color:var(--muted); font-size:13px; margin-left:6px; }
+  #plist .row div { color:var(--text2); font-size:14px; }
   body.app #top, body.app #intro { display:none !important; }   /* 見出しと閉じるは親のページが出す */
   @media (min-width: 960px) {
     main { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items:start; }
     #intro, #daycard, #msgcard { grid-column:1 / -1; }
     #mapcard { grid-row:span 3; }
+    #vmode { grid-column:1 / -1; }
+    #pmapcard { grid-row:span 3; }
+    #pmap { height:calc(100vh - 260px); min-height:420px; }
     #map { height:calc(100vh - 260px); min-height:420px; }
     #sum { grid-template-columns:repeat(2, 1fr); }
   }
@@ -111,6 +137,7 @@
   <button class="btn" id="gpx" disabled>GPX で書き出す</button>
 </header>
 <main>
+  <div class="seg" id="vmode"><button data-v="day" class="on">1 日の道</button><button data-v="paint">塗り地図</button></div>
   <section class="card" id="intro">
     <h2>走った道と、電池・発電の記録を見る</h2>
     <div class="note">選んだファイルはこの端末のブラウザーの中だけで読みます。どこにも送りません（地図の絵を国土地理院から取るだけです）。</div>
@@ -154,6 +181,30 @@
       <div><div class="k">発電</div><div class="v num" id="r-gen" style="color:var(--gen)">--</div></div>
       <div><div class="k">消費</div><div class="v num" id="r-load" style="color:var(--load)">--</div></div>
     </div>
+  </section>
+
+  <section class="card ponly" id="pmapcard">
+    <div id="pmap"></div>
+    <div id="pbar">
+      <div class="seg" id="pmode"><button data-m="muni" class="on">市町村</button><button data-m="pref">都道府県</button></div>
+      <button class="btn" id="pall" style="padding:5px 10px;font-size:14px">全国</button>
+      <span id="pleg"></span>
+    </div>
+    <div id="ppick" class="note">地図を押すと、市町村の名前が出ます。</div>
+    <div class="note" style="font-size:12px;padding:0 10px 8px">境界：<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2026.html" target="_blank" rel="noopener">「国土数値情報（行政区域データ）」</a>（国土交通省、2026 年 1 月 1 日時点）を加工して作成</div>
+  </section>
+  <section class="card ponly" id="ptotcard">
+    <div id="ptot">
+      <div><div class="k">走った市町村</div><div class="v num" id="p-nm">--</div></div>
+      <div><div class="k">走った都道府県</div><div class="v num" id="p-np">--</div></div>
+    </div>
+    <div class="note" id="pst"></div>
+    <button class="btn hidden" id="pmore" style="margin-top:8px">続きを読む</button>
+  </section>
+  <section class="card ponly" id="plistcard"><div id="plist"></div></section>
+  <section class="card ponly" id="pnote">
+    <div class="note">市町村は東京の特別区を含めて 1,741 で数えます（政令指定都市は市で 1 つ）。境から 200 m の中だけを通った所は、隣と取り違えないよう塗りません。塗った記録は市町村の番号だけをこの端末に残し、どこにも送りません。</div>
+    <button class="btn" id="pclear" style="margin-top:8px">塗った記録を消す</button>
   </section>
 </main>
 
@@ -253,6 +304,7 @@ async function loadFiles(list) {
   if (skipped.length) s += `形の違うファイル ${skipped.length} 個は読みませんでした（${skipped.slice(0, 3).join('、')}${skipped.length > 3 ? ' ほか' : ''}）。`;
   showMsg(s, false);
   buildDays();
+  if (view === 'paint') paintDays();
 }
 
 function showMsg(s, err) { $('msgcard').classList.remove('hidden'); $('msg').textContent = s; $('msg').classList.toggle('err', !!err); }
@@ -653,8 +705,214 @@ for (const b of $('cmode').children) b.onclick = () => {
 let rzT = 0;
 window.addEventListener('resize', () => { clearTimeout(rzT); rzT = setTimeout(() => { if (!cur) return; if (map) map.invalidateSize(); drawGraph(); if (!hasLeaflet) drawFallback(); }, 150); });
 
+/* ---- 塗り地図 ---- */
+const DEMO = /[?&]demo\b/.test(location.search);
+const EDGE_M = 200;         // この距離の中に隣の市町村があれば、境の近くとして数えない（境界は間引いてあり、位置もずれる。元の境界と比べて、200 m なら取り違えは境の近くの点の 0.1%）
+const PN = '北海道,青森県,岩手県,宮城県,秋田県,山形県,福島県,茨城県,栃木県,群馬県,埼玉県,千葉県,東京都,神奈川県,新潟県,富山県,石川県,福井県,山梨県,長野県,岐阜県,静岡県,愛知県,三重県,滋賀県,京都府,大阪府,兵庫県,奈良県,和歌山県,鳥取県,島根県,岡山県,広島県,山口県,徳島県,香川県,愛媛県,高知県,福岡県,佐賀県,長崎県,熊本県,大分県,宮崎県,鹿児島県,沖縄県'.split(',');
+const P_COL = ['#1F6F68', '#26A69A', '#5EEAD4'], P_NONE = '#2A2F37', P_NEW = '#FACC15';   // 走った日の数：1 日・2〜4 日・5 日から
+const prefOf = c => Math.floor(c / 1000);
+const isNorth = c => c >= 1695 && c <= 1700;            // 北方領土の 6 村：塗り分けには出すが、総数（1,741）には入れない
+let view = 'day', pmode = 'muni';
+let MU = null, muLoading = null;                        // { list:[{c,n,bb,polys}], grid, lines } （japan-muni.json をほどいたもの）
+let pnew = new Set();                                   // この画面を開いてから新しく塗った所
+/* 残すもの：{ v:1, days:{ YYYYMMDD:{ m:本体が数えた距離, c:[市町村のコード] } } }。距離が変わった日だけ、次に読み直す */
+let store = { v: 1, days: {} };
+if (DEMO) store.days = { 20260801: { m: 1, c: [1202, 1236, 1337, 1345, 1346, 1347, 1371] }, 20260802: { m: 1, c: [1202, 1236, 1337, 1345, 1346, 1347, 1571, 1575, 1584, 1233] },
+  20260803: { m: 1, c: [1202, 1236, 1337, 2201, 2202, 2210, 2301, 2303] }, 20260804: { m: 1, c: [1202, 1236, 2201, 2202, 3201, 3213] }, 20260805: { m: 1, c: [1202, 1236, 2201] } };
+else try { const j = JSON.parse(localStorage.getItem('vm_muni')); if (j && j.v === 1 && j.days && typeof j.days === 'object') store = j; } catch (e) {}
+let hadAny = dayCount().size > 0;                       // 開いたときにもう塗ってあった（初めて塗るときは「新しい」の印を付けない）
+function storeSave() {
+  if (DEMO) return;
+  try { localStorage.setItem('vm_muni', JSON.stringify(store)); } catch (e) { pst('塗った記録をこの端末に残せませんでした。閉じると消えます。', true); }
+}
+const pst = (t, bad) => { $('pst').textContent = t; $('pst').style.color = bad ? 'var(--alarm)' : ''; };
+
+/* TopoJSON をほどく。arcs は差分の整数。1 つの弧を両側の市町村で使うので、県の境の線は弧から取れる */
+function muniDecode(d) {
+  const [kx, ky] = d.transform.scale, [tx, ty] = d.transform.translate;
+  const arcs = d.arcs.map(a => { let x = 0, y = 0; return a.map(q => { x += q[0]; y += q[1]; return [y * ky + ty, x * kx + tx]; }); });
+  const side = new Map(), list = [];
+  for (const g of d.objects.muni.geometries) {
+    const c = g.properties.c, bb = [90, 180, -90, -180];
+    const ring = ix => { const o = [];
+      for (const i of ix) {
+        const k = i < 0 ? ~i : i, a = arcs[k];
+        if (!side.has(k)) side.set(k, prefOf(c)); else if (side.get(k) !== prefOf(c)) side.set(k, 0);   // 0 = 県の境
+        for (let j = o.length ? 1 : 0; j < a.length; j++) o.push(i < 0 ? a[a.length - 1 - j] : a[j]);
+      }
+      for (const q of o) { if (q[0] < bb[0]) bb[0] = q[0]; if (q[1] < bb[1]) bb[1] = q[1]; if (q[0] > bb[2]) bb[2] = q[0]; if (q[1] > bb[3]) bb[3] = q[1]; }
+      return o; };
+    const polys = (g.type === 'Polygon' ? [g.arcs] : g.arcs).map(po => po.map(ring));
+    list.push({ c, n: g.properties.n, bb, polys });
+  }
+  const grid = new Map();                               // 0.25 度のます目 → そこに掛かる市町村
+  for (const m of list) for (let y = Math.floor(m.bb[0] * 4); y <= Math.floor(m.bb[2] * 4); y++) for (let x = Math.floor(m.bb[1] * 4); x <= Math.floor(m.bb[3] * 4); x++) {
+    const k = y * 2000 + x; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(m);
+  }
+  return { list, grid, by: new Map(list.map(m => [m.c, m])), lines: [...side].filter(e => e[1] === 0).map(e => arcs[e[0]]) };
+}
+function muniHas(m, la, lo) {
+  if (la < m.bb[0] || la > m.bb[2] || lo < m.bb[1] || lo > m.bb[3]) return false;
+  let on = false;                                       // 偶奇。穴と飛び地もまとめて数えてよい（互いに重ならない）
+  for (const po of m.polys) for (const r of po) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const a = r[i], b = r[j];
+    if ((a[0] > la) !== (b[0] > la) && lo < (b[1] - a[1]) * (la - a[0]) / (b[0] - a[0]) + a[1]) on = !on;
+  }
+  return on;
+}
+function muniAt(la, lo, hint) {
+  if (hint && muniHas(hint, la, lo)) return hint;
+  for (const m of MU.grid.get(Math.floor(la * 4) * 2000 + Math.floor(lo * 4)) || []) if (m !== hint && muniHas(m, la, lo)) return m;
+  return null;
+}
+/* 1 日の点 → 通った市町村のコード。点と点の間は補わない（曲がった道で隣を塗らないため） */
+function muniOfTrack(tr) {
+  const got = new Set(); let last = null, q = null;
+  for (const p of tr) {
+    if (q && p.t - q.t <= GAP_S && hav(q, p) > MAX_JUMP_KMH / 3.6 * Math.max(1, p.t - q.t)) continue;   // 位置の飛び
+    q = p;
+    const m = muniAt(p.lat, p.lon, last);
+    if (!m) continue;
+    last = m;
+    if (got.has(m.c)) continue;
+    const dy = EDGE_M / 111195, dx = dy / Math.cos(p.lat * Math.PI / 180);
+    let edge = false;
+    for (let i = 0; i < 8 && !edge; i++) { const o = muniAt(p.lat + dy * Math.sin(i * Math.PI / 4), p.lon + dx * Math.cos(i * Math.PI / 4), m); edge = !!o && o !== m; }   // 海は隣に数えない
+    if (!edge) got.add(m.c);
+  }
+  return [...got];
+}
+function muniLoad() {
+  return muLoading || (muLoading = fetch('japan-muni.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(d => { MU = muniDecode(d); }).catch(e => { muLoading = null; throw e; }));
+}
+/* コード → 走った日の数 */
+function dayCount() { const n = new Map(); for (const k in store.days) for (const c of store.days[k].c) n.set(c, (n.get(c) || 0) + 1); return n; }
+function addDay(k) {
+  const old = store.days[k], had = dayCount();
+  const c = new Set(old ? old.c : []);
+  for (const x of muniOfTrack(days[k].track)) { c.add(x); if (hadAny && !had.has(x)) pnew.add(x); }
+  if (!APP && !c.size) return;
+  store.days[k] = { m: appDist[k] ?? (old ? old.m : -1), c: [...c].sort((a, b) => a - b) };
+}
+function paintDays() {                                  // いま読んである日（CSV を選んだときなど）を全部足す
+  if (!MU || DEMO) return;
+  let n = 0;
+  for (const k in days) if (days[k].track.length) { addDay(k); n++; }
+  if (n) { storeSave(); paintDraw(); if (!APP) { pst(`読んである ${n} 日分を塗りました。`); paintFit(); } }
+}
+
+/* 本体の日を新しい順に 1 日ずつ読む（親のページに 1 日の道と同じ頼み方をする） */
+let scanOn = null, scanLeft = [], scanN = 0, scanBad = 0, scanRow = 0, scanFit = false;
+function scanStart() {
+  if (!APP || DEMO || !MU || scanOn || !appKeys.length) return;
+  scanLeft = appKeys.filter(k => !store.days[k] || store.days[k].m !== appDist[k]);
+  scanN = scanLeft.length; scanBad = scanRow = 0; scanFit = !dayCount().size;
+  $('pmore').classList.add('hidden');
+  scanNext();
+}
+function scanNext() {
+  scanOn = null;
+  if (view !== 'paint') return;
+  if (scanRow >= 2 || !scanLeft.length) {               // 続けて 2 日読めない：つながりが切れたと見て止める
+    const rest = scanLeft.length + scanBad;
+    pst(rest ? `${rest} 日分をまだ読めていません。` : scanN ? '本体の記録を全部塗りました。' : '本体に新しい記録はありません。', rest > 0);
+    $('pmore').classList.toggle('hidden', !rest);
+    if (scanFit) paintFit();                            // 初めて塗ったとき
+    return;
+  }
+  const k = scanLeft.shift();
+  pst(`本体の記録を読んでいます… ${scanN - scanLeft.length} / ${scanN} 日（${keyLabel(k)}）。途中で閉じても、塗った所は残ります。`);
+  if (days[k]) { addDay(k); storeSave(); paintDraw(); setTimeout(scanNext, 0); return; }
+  scanOn = k;
+  window.parent.postMessage({ t: 'open', day: +k }, location.origin);
+}
+function scanGot(k, ok) {
+  if (ok) { addDay(k); storeSave(); paintDraw(); scanRow = 0; } else { scanBad++; scanRow++; }
+  scanNext();
+}
+$('pmore').onclick = scanStart;
+
+let pmap = null, pshapes = [], pren = null;
+function paintStyle(m, n, prefs) {
+  const pf = pmode === 'pref', d = pf ? (prefs.has(prefOf(m.c)) ? 2 : 0) : n.get(m.c) || 0;
+  const col = d >= 5 ? P_COL[2] : d >= 2 ? P_COL[1] : d ? P_COL[0] : P_NONE, nw = !pf && pnew.has(m.c);
+  return { fillColor: col, fillOpacity: 1, color: nw ? P_NEW : pf ? col : '#4A515D', weight: nw ? 2 : pf ? 1 : .5 };
+}
+function paintDraw() {
+  const n = dayCount(), prefs = new Set([...n.keys()].map(prefOf));
+  const cnt = [...n.keys()].filter(c => !isNorth(c)).length;
+  $('p-nm').innerHTML = `${cnt}<span class="u">/ 1,741${pnew.size ? `（新しく ${pnew.size}）` : ''}</span>`;
+  $('p-np').innerHTML = `${prefs.size}<span class="u">/ 47</span>`;
+  const sw = (c, t) => `<span><i style="background:${c}"></i>${t}</span>`;
+  $('pleg').innerHTML = pmode === 'pref' ? sw(P_COL[1], '走った') : sw(P_COL[0], '1 日') + sw(P_COL[1], '2〜4 日') + sw(P_COL[2], '5 日〜')
+    + (pnew.size ? `<span><i style="border:2px solid ${P_NEW}"></i>新しい</span>` : '');
+  if (!MU) return;
+  const tot = {}; for (const m of MU.list) if (!isNorth(m.c)) tot[prefOf(m.c)] = (tot[prefOf(m.c)] || 0) + 1;
+  const box = $('plist'); box.textContent = '';
+  if (!prefs.size) box.innerHTML = '<div class="note">まだ塗った所がありません。</div>';
+  for (const p of [...prefs].sort((a, b) => a - b)) {
+    const ms = MU.list.filter(m => prefOf(m.c) === p && n.has(m.c));
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = `<b>${PN[p - 1]}</b><span class="num">${ms.length} / ${tot[p]}</span><div>${ms.map(m => esc(m.n)).join('、')}</div>`;
+    box.appendChild(row);
+  }
+  for (const [m, sh] of pshapes) { const st = paintStyle(m, n, prefs); if (sh.vmKey !== st.fillColor + st.color) { sh.vmKey = st.fillColor + st.color; sh.setStyle(st); } }
+}
+function paintMap() {
+  if (!hasLeaflet) { $('ppick').textContent = '地図の部品を読めませんでした（ネットが無いかもしれません）。下の一覧は使えます。'; return; }
+  if (pmap) { pmap.invalidateSize(); return; }
+  pmap = L.map('pmap', { preferCanvas: true, minZoom: 4, maxZoom: 13, zoomSnap: .25, attributionControl: false });
+  pmap.setView([37.5, 137.5], 4);
+  pren = L.canvas({ padding: .3 });
+  for (const m of MU.list) pshapes.push([m, L.polygon(m.polys, { renderer: pren, interactive: false, ...paintStyle(m, new Map(), new Set()) }).addTo(pmap)]);
+  L.polyline(MU.lines, { renderer: pren, interactive: false, color: '#8A93A0', weight: 1 }).addTo(pmap);
+  pmap.on('click', e => {
+    const m = muniAt(e.latlng.lat, e.latlng.lng), el = $('ppick');
+    if (!m) { el.textContent = '海か、日本の外です。'; return; }
+    const ds = Object.keys(store.days).filter(k => store.days[k].c.includes(m.c)).sort();
+    const day = k => `${k.slice(0, 4)}/${+k.slice(4, 6)}/${+k.slice(6, 8)}`;
+    el.textContent = `${PN[prefOf(m.c) - 1]} ${m.n}：` + (ds.length ? `${ds.length} 日走りました（初めては ${day(ds[0])}）` : 'まだ走っていません');
+  });
+}
+function paintFit() {                                   // 塗った所に合わせる。無ければ全国
+  if (!pmap) return;
+  const b = L.latLngBounds([]);
+  for (const c of dayCount().keys()) { const m = MU.by.get(c); if (m) b.extend([[m.bb[0], m.bb[1]], [m.bb[2], m.bb[3]]]); }
+  if (b.isValid()) pmap.fitBounds(b, { padding: [20, 20], maxZoom: 10, animate: false }); else paintAll();
+}
+function paintAll() { if (pmap) pmap.fitBounds([[30.9, 128.5], [45.6, 146]], { animate: false }); }
+$('pall').onclick = paintAll;
+for (const b of $('pmode').children) b.onclick = () => { pmode = b.dataset.m; for (const x of $('pmode').children) x.classList.toggle('on', x === b); paintDraw(); };
+let clrT = 0;
+$('pclear').onclick = () => {                           // 2 回押して消す
+  const b = $('pclear');
+  if (!clrT) { b.textContent = 'もう一度押すと消します'; clrT = setTimeout(() => { clrT = 0; b.textContent = '塗った記録を消す'; }, 4000); return; }
+  clearTimeout(clrT); clrT = 0; b.textContent = '塗った記録を消す';
+  store = { v: 1, days: {} }; hadAny = false; pnew.clear(); scanLeft = []; scanOn = null;
+  if (!DEMO) try { localStorage.removeItem('vm_muni'); } catch (e) {}
+  paintDraw(); pst(APP ? '消しました。次に開くと、本体に残っている記録から塗り直します。' : '消しました。');
+  $('pmore').classList.toggle('hidden', !APP || !appKeys.length);
+};
+async function setView(v) {
+  view = v;
+  document.body.classList.toggle('paint', v === 'paint');
+  for (const x of $('vmode').children) x.classList.toggle('on', x.dataset.v === v);
+  if (v === 'day') { scanOn = null; if (cur) selectDay(cur.key); else if (APP && appKeys.length) appOpen(appKeys[0]); return; }
+  paintDraw();
+  if (!MU) {
+    pst('市町村の境界を読んでいます…');
+    try { await muniLoad(); } catch (e) { pst('市町村の境界を読めませんでした（ネットが要ります）。', true); return; }
+    if (view !== 'paint') return;
+    pst(DEMO ? 'デモの記録です（作り物）。' : APP ? offMsg : Object.keys(store.days).length ? 'CSV を選ぶと、その日の分を足します。' : '上の「CSV を選ぶ」で走行記録を選ぶと、走った所を塗ります。');
+    paintMap(); paintDraw(); paintFit();
+  } else paintMap();
+  paintDays(); scanStart();
+}
+for (const b of $('vmode').children) b.onclick = () => { if (view !== b.dataset.v) setView(b.dataset.v); };
+
 /* ---- ?app：親のページ（index.html）から一覧と点をもらう ---- */
-let appWant = null;
+let appWant = null, appKeys = [], offMsg = '';
 function appOpen(k) {
   appWant = k;
   for (const b of $('days').children) b.classList.toggle('on', b.dataset.k === k);
@@ -671,13 +929,17 @@ function appList(list) {
     box.appendChild(b);
   }
   $('daycard').classList.remove('hidden');
-  if (list.length) appOpen(String(list[0][0]));
+  appKeys = list.map(x => String(x[0]));
+  if (view === 'paint') scanStart(); else if (appKeys.length) appOpen(appKeys[0]);
 }
 function appDay(day, pts) {
   const k = String(day), t0 = new Date(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8)).getTime() / 1000;
   days[k] = { track: dedupSort(pts.filter(p => p[1] !== null).map(p => ({ t: t0 + p[0], lat: p[1], lon: p[2], sp: p[3], soc: p[4], gen: p[5], load: p[6] }))), graph: [] };
-  if (appWant !== k) return;
-  if (!days[k].track.length) { delete days[k]; showMsg('この日は位置の記録がありません。', true); return; }
+  const has = days[k].track.length > 0;
+  if (scanOn === k) { scanGot(k, true); if (!has) delete days[k]; return; }
+  if (!has) delete days[k];
+  if (appWant !== k || view !== 'day') return;
+  if (!has) { showMsg('この日は位置の記録がありません。', true); return; }
   $('msgcard').classList.add('hidden');
   selectDay(k);
 }
@@ -685,6 +947,8 @@ if (APP) {
   window.addEventListener('message', ev => {
     if (ev.source !== window.parent || ev.origin !== location.origin || !ev.data) return;
     if (ev.data.t === 'list') appList(ev.data.days); else if (ev.data.t === 'day') appDay(ev.data.day, ev.data.pts);
+    else if (ev.data.t === 'fail') { if (scanOn === String(ev.data.day)) scanGot(scanOn, false); }
+    else if (ev.data.t === 'off') { offMsg = String(ev.data.msg); pst(offMsg); if (view === 'day') showMsg(String(ev.data.msg), true); }
   });
   window.parent.postMessage({ t: 'ready' }, location.origin);
 }
@@ -715,8 +979,9 @@ function demo() {
   }
   loadFiles(out);
 }
-if (/[?&]demo\b/.test(location.search)) demo();
+if (DEMO) demo();
 updateLegend();
+if (/[?&]paint\b/.test(location.search)) setView('paint');
 </script>
 </body>
 </html>
